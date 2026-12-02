@@ -169,7 +169,10 @@ def open_page(url: str) -> str:
         return "404 not found"
     r = _Render(os.environ.get("BROWSER_VIEW", "a11y"))
     r.feed(html)
-    state["links"], state["forms"] = r.links, r.forms
+    # links belong to the current page; forms stay reachable once seen, like an open tab, so an
+    # agent that reads another page before submitting can still post the form it was told about
+    state["links"] = r.links
+    state["forms"].update(r.forms)
     return "\n".join(r.out)
 
 

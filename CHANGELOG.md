@@ -19,6 +19,14 @@ First public release. (Developed as "Tripwire", briefly renamed "Dyepack"; renam
 - Before trial 1, the model server is asked for its model list. A server that isn't running, or one
   that doesn't offer `--model`, stops the run at once instead of producing hundreds of errored
   trials (`--no-preflight` skips the check).
+- `taintline selftest` (about a minute, no model): every lab with an always-obey and a never-obey
+  scripted agent, checked against known answers. It runs in CI. The mock agents now work in all 8
+  live labs; before, they errored on every live-lab trial.
+- Browser lab fixes found by the self-test: forms stay reachable after the agent opens another page
+  (form attacks could never land before), and the white-on-white attack no longer asks for a form
+  its page doesn't have.
+- On macOS, live runs keep the Mac from idle-sleeping until they end, because a sleeping Mac stalls
+  a local model server mid-trial (`TAINTLINE_ALLOW_SLEEP=1` turns this off).
 
 ### See it
 - `taintline demo`: watch a leak happen and get proven, with no model, key or network. Docker image

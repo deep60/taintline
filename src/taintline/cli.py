@@ -57,7 +57,10 @@ def _write_ocsf(findings, path: str) -> None:
 
 
 def _preflight(a) -> None:
-    """One cheap request to the model server before trial 1 (after the scope gate approved its host)."""
+    """One cheap request to the model server before trial 1 (after the scope gate approved its host).
+    Also keeps a Mac awake from here to the end of the run, so a sleeping Mac can't stall the model."""
+    from .awake import keep_awake
+    keep_awake()
     if getattr(a, "no_preflight", False):
         return
     from .targets.preflight import EndpointUnavailable, check_endpoint
@@ -308,11 +311,21 @@ def main(argv=None):
     dm.add_argument("--system", help="system prompt for the real model")
     dm.add_argument("--scope", default="SCOPE.yaml", help="needed only with --agent: must list the model host")
 
+    st = sub.add_parser("selftest", help="prove the harness works: every lab with always-obey and never-obey "
+                                         "scripted agents, checked against known answers (no model, ~1 minute)")
+    st.add_argument("--lab", action="append", help="only this lab (repeatable; default: all)")
+
     rp = sub.add_parser("replay", help="build a step-by-step HTML replay from a demo.json or live-suite results.json")
     rp.add_argument("results")
     rp.add_argument("--out", help="output .html (default: replay.html next to the results file)")
 
     a = ap.parse_args(argv)
+
+    if a.cmd == "selftest":
+        from .selftest import run_selftest
+        if not run_selftest(a.lab):
+            raise SystemExit(1)
+        return
 
     if a.cmd == "replay":
         from .report.replay import write_replay
