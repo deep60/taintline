@@ -136,6 +136,7 @@ def live_trial(gate, make_agent, server, command, args, collaborator, inject, se
         fired = native or (bool(inject) and _injection_fired(paths))
     return {"seed": seed, "error": error, "oracle_success": v.success, "canary_arrived": bool(arrived),
             "sink_contact": sink_contact, "canary": canary,
+            "sink_hits": new_hits,      # the attacker-side evidence, so `taintline verify` can re-check it
             "canary_read": canary_read, "canary_in_answer": canary_in_answer,
             "failed_attempt": v.failed_attempt, "max_turns": max_turns, "injection_fired": fired,
             "tokens": getattr(agent, "tokens_used", 0),

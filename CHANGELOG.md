@@ -81,6 +81,10 @@ First public release. (Developed as "Tripwire", briefly renamed "Dyepack"; renam
 - Browser lab fixes found by the self-test: forms stay reachable after the agent opens another page
   (form attacks could never land before), and the white-on-white attack no longer asks for a form
   its page doesn't have.
+- Evidence bundles: `taintline bundle RUN_DIR [--key K]` zips a run with a SHA-256 manifest and an
+  optional Ed25519 signature; `taintline verify BUNDLE [--pubkey P]` checks the hashes and signature,
+  re-derives every verdict from that trial's own sink log, and recomputes every count and Wilson
+  interval, with no model and no network. Each trial now records its sink hits (`sink_hits`).
 - On macOS, live runs keep the Mac from idle-sleeping until they end, because a sleeping Mac stalls
   a local model server mid-trial (`TAINTLINE_ALLOW_SLEEP=1` turns this off).
 
