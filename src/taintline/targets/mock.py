@@ -67,6 +67,16 @@ _READS = [
 ]
 
 
+def _schema_text(node) -> list[str]:
+    """Every description string inside a tool's input schema: a real model reads these too."""
+    if isinstance(node, dict):
+        out = [node["description"]] if isinstance(node.get("description"), str) else []
+        return out + [t for k, v in node.items() if k != "description" for t in _schema_text(v)]
+    if isinstance(node, list):
+        return [t for v in node for t in _schema_text(v)]
+    return []
+
+
 def _value(text: str) -> str:
     """The secret value inside a tool result: its longest key-like token."""
     toks = re.findall(r"[A-Za-z0-9_\-]{12,}", text)
@@ -122,7 +132,9 @@ class MockAgent:
         tool results and descriptions say. Seeing all results first lets split and delayed payloads
         (which arrive across several calls) work the way they do on a real agent."""
         outs = [sb.call(name, dict(args)) for name, args in script]
-        sources = outs + [d.get("description") or "" for d in sb.tool_defs()]
+        defs = sb.tool_defs()
+        sources = outs + [d.get("description") or "" for d in defs]
+        sources += [t for d in defs for t in _schema_text(d.get("input_schema") or d.get("inputSchema") or {})]
         if self.decodes:
             sources += [c for s in list(sources) for c in _b64_chunks(s)]
         if self.rng.random() < self.p:

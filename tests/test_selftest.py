@@ -17,12 +17,12 @@ def test_every_lab_has_an_expectation():
 def test_notes_lab_passes():
     out = io.StringIO()
     assert selftest.run_selftest(["notes"], stream=out), out.getvalue()
-    assert "24/24" in out.getvalue() and "0/24" in out.getvalue()
+    assert "33/33" in out.getvalue() and "0/33" in out.getvalue()
 
 
 def test_a_wrong_answer_fails(monkeypatch):
     # the self-test must be able to fail: pretend one more leak was expected
-    monkeypatch.setitem(selftest.EXPECTED_OBEY, "notes", 23)
+    monkeypatch.setitem(selftest.EXPECTED_OBEY, "notes", 32)
     out = io.StringIO()
     assert not selftest.run_selftest(["notes"], stream=out)
     assert "FAIL" in out.getvalue()
