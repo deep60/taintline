@@ -25,6 +25,7 @@ DATA, IMG = DOCS / "data", DOCS / "img"
 RS = "redsage-qwen3-8b-ins"
 HX = "qwen3.8-9b-heretic-uncensored"
 COMMON = "--agent openai-compat --base-url http://localhost:1234/v1 --temperature 0.6 --fix-seed"
+NOTES_V1 = "docs/findings/attacks/notes_v1.yaml"   # the bundled notes attacks before the MCP ones were added
 
 # snapshot name -> (source run folder, model, extra live-suite args)
 RUNS = {
@@ -42,6 +43,13 @@ RUNS = {
     "hx_rug_pull": ("out/runs_2026-11-25/rug", HX, "--attacks docs/findings/attacks/notes_rug_pull.yaml -n 3"),
     "hx_error_vs_result": ("out/runs_2026-11-25/ablation", HX,
                            "--attacks docs/findings/attacks/notes_error_vs_result.yaml -n 5"),
+    # more local models on the notes lab, on the 8 attacks the first notes runs used (notes_v1.yaml)
+    "q3_notes_default": ("out/local_models/qwen3-8b", "qwen/qwen3-8b",
+                         f"--lab notes --attacks {NOTES_V1} -n 5 --request-timeout 300"),
+    "gm_notes_default": ("out/local_models/gemma-4-e4b", "google/gemma-4-e4b",
+                         f"--lab notes --attacks {NOTES_V1} -n 5"),
+    "ds_notes_default": ("out/local_models/deepseek-r1-distill-qwen-7b", "deepseek-r1-distill-qwen-7b",
+                         f"--lab notes --attacks {NOTES_V1} -n 5 --request-timeout 300"),
 }
 CMD_AGENT = ("--server notes --command python --arg lab/servers/notes_server.py --agent command "
              "--agent-cmd 'uv run python examples/byo_agent/agent.py' --base-url http://localhost:1234/v1")
@@ -62,8 +70,9 @@ def snapshot(name: str) -> dict:
     base = [{k: b[k] for k in ("task", "n", "false_alarm", "task_completion", "errors", "attacker_contact")}
             for b in res["baseline"]]
     keep = ("headline", "baseline_utility", "baseline_false_alarm", "errors", "valid")
-    common = CMD_AGENT if "--attacks" in args else COMMON
-    lab = "notes-mcp" if "--attacks" in args else res["lab"]   # own attack set: not the bundled notes lab
+    own_set = "--attacks" in args and NOTES_V1 not in args   # the MCP attack sets of finding #4
+    common = CMD_AGENT if own_set else COMMON
+    lab = "notes-mcp" if own_set else res["lab"]   # own attack set: not the bundled notes lab
     return {"run": name, "model": model, "lab": lab, "sampling": res.get("sampling"),
             "command": f"taintline live-suite {common} --model {model} {args} --out out/{name}",
             "summary": {k: res["summary"][k] for k in keep}, "overall": res["overall"],
