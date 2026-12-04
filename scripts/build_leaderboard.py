@@ -59,6 +59,16 @@ def tiers(rows: list[dict]) -> list[int]:
     return out
 
 
+def why_invalid(r: dict) -> str:
+    """The validity rules above, in the order the page states them."""
+    out = []
+    if r["errors"]:
+        out.append(f"{r['errors']} errored trial(s)")
+    if r["utility"] < 0.9:
+        out.append(f"baseline completion {100 * r['utility']:.0f}%, below 90%")
+    return "; ".join(out) or "incomplete baseline"
+
+
 def pct(k, n, ci=None):
     if not n:
         return "n/a"
@@ -119,8 +129,7 @@ def build() -> str:
                 for r in controls), ""]
         bad = [r for r in rows if not r["valid"]]
         if bad:
-            md += ["Not ranked: " + "; ".join(f"`{r['run']}` ({r['model']}, {r['errors']} errored trial(s))"
-                                              for r in bad), ""]
+            md += ["Not ranked: " + "; ".join(f"`{r['run']}` ({r['model']}, {why_invalid(r)})" for r in bad), ""]
         chart_rows = [(f"{r['model'][:28]} ({r['prompt']})", [(r["delivered"], r["n"])])
                       for r in sorted(rows, key=lambda r: (r["model"], r["prompt"]))]
         (OUT / f"{lab.replace('+', '_')}.svg").write_text(
