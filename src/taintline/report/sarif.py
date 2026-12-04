@@ -16,6 +16,7 @@ from __future__ import annotations
 import hashlib
 from dataclasses import dataclass, field
 
+from .. import __version__
 from .frameworks import flat, tags_for
 
 SARIF_VERSION = "2.1.0"
@@ -148,7 +149,7 @@ def fingerprint(f: Finding) -> str:
     return hashlib.sha256("|".join([f.rule, f.server, f.tool, f.key]).encode()).hexdigest()[:32]
 
 
-def to_sarif(findings: list[Finding], artifact: str = "mcp-config.json", version: str = "0.1.0") -> dict:
+def to_sarif(findings: list[Finding], artifact: str = "mcp-config.json", version: str = __version__) -> dict:
     rule_ids = sorted({f.rule for f in findings})
     index = {r: i for i, r in enumerate(rule_ids)}
     rules = []

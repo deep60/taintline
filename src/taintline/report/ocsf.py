@@ -17,6 +17,7 @@ import json
 import time
 from pathlib import Path
 
+from .. import __version__
 from .frameworks import flat, tags_for
 from .sarif import Finding, _rule_text, fingerprint
 
@@ -30,7 +31,7 @@ REQUIRED = ("activity_id", "category_uid", "class_uid", "finding_info", "metadat
             "time", "type_uid")
 
 
-def to_ocsf(findings: list[Finding], version: str = "0.1.0", now_ms: int | None = None) -> list[dict]:
+def to_ocsf(findings: list[Finding], version: str = __version__, now_ms: int | None = None) -> list[dict]:
     now = int(time.time() * 1000) if now_ms is None else now_ms
     events = []
     for f in findings:

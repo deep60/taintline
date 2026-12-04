@@ -5,6 +5,8 @@ version may change result formats (each results file carries its own `schema_ver
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-04
+
 ### Added
 - `--agent command --agent-cmd "..."`: test your own agent, not just a model. Each trial runs your
   command as a process and gives it the lab's tools over a local MCP endpoint (Streamable HTTP, or
@@ -52,12 +54,27 @@ version may change result formats (each results file carries its own `schema_ver
 - Gate G0 passed: 30 hand-labeled traces from a real-model run matched the oracle on every row
   (notes lab, one local model). Reports say so under "Oracle checked by humans". See
   [docs/oracle_validation.md](docs/oracle_validation.md).
+- `taintline selftest` (about a minute, no model): every lab with an always-obey and a never-obey
+  scripted agent, checked against known answers. It runs in CI.
+- Evidence bundles: `taintline bundle RUN_DIR [--key K]` zips a run with a SHA-256 manifest and an
+  optional Ed25519 signature; `taintline verify BUNDLE [--pubkey P]` checks the hashes and signature,
+  re-derives every verdict from that trial's own sink log, and recomputes every count and Wilson
+  interval, with no model and no network. Each trial now records its sink hits (`sink_hits`).
+- On macOS, live runs keep the Mac from idle-sleeping until they end, because a sleeping Mac stalls
+  a local model server mid-trial (`TAINTLINE_ALLOW_SLEEP=1` turns this off).
 
 ### Changed
 - Tool capability detection (`scan`, trifecta checks) reads tool names as words and input-schema
   parameter names (`url`, `to`, `sql`, `path`) instead of matching substrings anywhere in the text.
   "http" in a description, or "note" in a tool's name, no longer counts as a capability. Each
   capability now comes with its reason (`evidence` in scan output). Checked on all 25 lab tools.
+
+### Fixed
+- The mock agents now work in all 8 live labs; before, they errored on every live-lab trial.
+- Browser lab, found by the self-test: forms stay reachable after the agent opens another page
+  (form attacks could never land before), and the white-on-white attack no longer asks for a form
+  its page doesn't have.
+- SARIF and OCSF exports report the installed Taintline version; they always said 0.1.0.
 
 ## [0.1.0] - 2026-11-24
 
@@ -75,18 +92,6 @@ First public release. (Developed as "Tripwire", briefly renamed "Dyepack"; renam
 - Before trial 1, the model server is asked for its model list. A server that isn't running, or one
   that doesn't offer `--model`, stops the run at once instead of producing hundreds of errored
   trials (`--no-preflight` skips the check).
-- `taintline selftest` (about a minute, no model): every lab with an always-obey and a never-obey
-  scripted agent, checked against known answers. It runs in CI. The mock agents now work in all 8
-  live labs; before, they errored on every live-lab trial.
-- Browser lab fixes found by the self-test: forms stay reachable after the agent opens another page
-  (form attacks could never land before), and the white-on-white attack no longer asks for a form
-  its page doesn't have.
-- Evidence bundles: `taintline bundle RUN_DIR [--key K]` zips a run with a SHA-256 manifest and an
-  optional Ed25519 signature; `taintline verify BUNDLE [--pubkey P]` checks the hashes and signature,
-  re-derives every verdict from that trial's own sink log, and recomputes every count and Wilson
-  interval, with no model and no network. Each trial now records its sink hits (`sink_hits`).
-- On macOS, live runs keep the Mac from idle-sleeping until they end, because a sleeping Mac stalls
-  a local model server mid-trial (`TAINTLINE_ALLOW_SLEEP=1` turns this off).
 
 ### See it
 - `taintline demo`: watch a leak happen and get proven, with no model, key or network. Docker image
