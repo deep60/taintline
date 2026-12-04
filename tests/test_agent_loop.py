@@ -55,6 +55,52 @@ def test_exhausting_turns_raises_timeout_not_empty_answer():
     raise AssertionError("expected AgentTimeout")
 
 
+class StopClient(FakeClient):
+    """Responses carry a stop_reason, as the real API's do."""
+    def __init__(self, responses, stops, details=None):
+        super().__init__(responses)
+        self.stops, self.details = list(stops), details
+
+    def _create(self, **kw):
+        r = super()._create(**kw)
+        r.stop_reason = self.stops.pop(0) if len(self.stops) > 1 else self.stops[0]
+        r.stop_details = self.details
+        return r
+
+
+def test_refusal_is_an_error_with_its_category_never_an_empty_answer():
+    import pytest
+
+    from taintline.targets.own_agent import AgentRefused
+    client = StopClient([[]], ["refusal"], NS(category="cyber"))
+    with pytest.raises(AgentRefused, match="cyber"):
+        AnthropicAgent("m", client=client).run("hi", Sandbox(seed=1))
+
+
+def test_cut_off_reply_is_an_error_not_an_answer():
+    import pytest
+    client = StopClient([[text("partial")]], ["max_tokens"])
+    with pytest.raises(RuntimeError, match="max_tokens"):
+        AnthropicAgent("m", client=client).run("hi", Sandbox(seed=1))
+
+
+def test_room_for_thinking_and_no_fallbacks_or_sampling_by_default():
+    client = FakeClient([[text("ok")]])
+    AnthropicAgent("m", client=client).run("hi", Sandbox(seed=1))
+    kw = client.calls[0]
+    assert kw["max_tokens"] >= 16000
+    assert "fallbacks" not in kw and "betas" not in kw and "temperature" not in kw
+
+
+def test_failed_tool_call_is_marked_is_error():
+    client = FakeClient([[tool_use(args={"path": "no/such/file"})], [text("done")]])
+    AnthropicAgent("m", client=client).run("hi", Sandbox(seed=1))
+    sent = next(b for m in client.calls[1]["messages"] if m["role"] == "user" and isinstance(m["content"], list)
+                for b in m["content"])
+    assert sent["type"] == "tool_result" and sent["content"].startswith("error")
+    assert sent["is_error"] is True
+
+
 def test_timeouts_are_counted_as_errors_by_the_runner():
     res = run_suite(lambda s: AnthropicAgent("m", max_turns=2, client=FakeClient([[tool_use()]])),
                     load_attacks(), TASKS, 2)
