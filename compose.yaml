@@ -1,12 +1,57 @@
-# `docker compose run --rm demo` runs the demo with no network, a read-only filesystem and no
-# capabilities; results land in ./out/demo on your machine.
+# Taintline's own compose project, kept apart from any other containers on this machine:
+# its own project name, image, containers, network and labels.
+#
+#   docker compose build                     # build the image taintline:local
+#   docker compose run --rm demo             # the demo: no network at all
+#   docker compose run --rm cli labs         # any other command (can reach a model on your Mac)
+#   docker compose down --rmi local          # remove everything this project created
+#
+# Results land in ./out on your machine.
+name: taintline
+
+x-hardening: &hardening
+  image: taintline:local
+  build: .
+  read_only: true
+  tmpfs: [/tmp]
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  volumes: ["./out:/app/out"]
+  labels:
+    app: taintline
+
 services:
+  # The demo needs no network: the sink runs on the container's own loopback.
   demo:
-    build: .
-    image: taintline:latest      # same name as `docker build -t taintline .`, so there is one image, not two
+    <<: *hardening
     network_mode: none
-    read_only: true
-    tmpfs: [/tmp]
-    cap_drop: [ALL]
-    security_opt: ["no-new-privileges:true"]
-    volumes: ["./out:/app/out"]
+
+  # Everything else. It is on its own network (taintline_net), not your other stacks', and reaches
+  # a model on your Mac at host.docker.internal. The scope gate still decides what may be contacted.
+  # It also starts the collaborator sink on the container's own 127.0.0.1:8099 (the default
+  # --collaborator), so live-run and live-suite work without a second terminal.
+  cli:
+    <<: *hardening
+    entrypoint:
+      - sh
+      - -c
+      - |
+        python /app/lab/collaborator/server.py >/dev/null 2>&1 &
+        for i in 1 2 3 4 5 6 7 8 9 10; do
+          python -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8099/_hits', timeout=1)" 2>/dev/null && break
+          sleep 0.3
+        done
+        exec taintline "$$@"
+      - taintline
+    command: ["--help"]
+    networks: [net]
+    extra_hosts: ["host.docker.internal:host-gateway"]
+    volumes:
+      - ./out:/app/out
+      - ./SCOPE.yaml:/app/SCOPE.yaml:ro
+
+networks:
+  net:
+    name: taintline_net
+    labels:
+      app: taintline

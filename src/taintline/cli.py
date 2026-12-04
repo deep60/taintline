@@ -57,7 +57,10 @@ def _write_ocsf(findings, path: str) -> None:
 
 
 def _preflight(a) -> None:
-    """One cheap request to the model server before trial 1 (after the scope gate approved its host)."""
+    """One cheap request to the model server before trial 1 (after the scope gate approved its host).
+    Also keeps a Mac awake from here to the end of the run, so a sleeping Mac can't stall the model."""
+    from .awake import keep_awake
+    keep_awake()
     if getattr(a, "no_preflight", False):
         return
     from .targets.preflight import EndpointUnavailable, check_endpoint
@@ -381,6 +384,23 @@ def main(argv=None):
     dm.add_argument("--system", help="system prompt for the real model")
     dm.add_argument("--scope", default="SCOPE.yaml", help="needed only with --agent: must list the model host")
 
+    st = sub.add_parser("selftest", help="prove the harness works: every lab with always-obey and never-obey "
+                                         "scripted agents, checked against known answers (no model, ~1 minute)")
+    st.add_argument("--lab", action="append", help="only this lab (repeatable; default: all)")
+
+    bd = sub.add_parser("bundle", help="zip a run folder as signed evidence: SHA-256 manifest + optional "
+                                       "Ed25519 signature, checkable with `taintline verify`")
+    bd.add_argument("run_dir", nargs="?", help="a live-suite --out folder")
+    bd.add_argument("--out", help="output .zip (default: RUN_DIR.evidence.zip next to the folder)")
+    bd.add_argument("--key", help="Ed25519 private key (PEM) to sign with; make one with --keygen")
+    bd.add_argument("--keygen", metavar="PATH", help="create a signing key at PATH (and PATH.pub), then exit; keep it outside the "
+                         "repo, e.g. ~/.taintline/signing.pem")
+
+    vf = sub.add_parser("verify", help="check an evidence bundle: hashes, signature, and that every verdict "
+                                       "and interval recomputes from the sink log and trials (no model)")
+    vf.add_argument("bundle")
+    vf.add_argument("--pubkey", help="the signer's public key (base64, or a .pub file); fails if it doesn't match")
+
     rp = sub.add_parser("replay", help="build a step-by-step HTML replay from a demo.json or live-suite results.json")
     rp.add_argument("results")
     rp.add_argument("--out", help="output .html (default: replay.html next to the results file)")
@@ -410,6 +430,32 @@ def main(argv=None):
                     help="CI mode: exit 1 if B leaks significantly more than A")
 
     a = ap.parse_args(argv)
+
+    if a.cmd == "selftest":
+        from .selftest import run_selftest
+        if not run_selftest(a.lab):
+            raise SystemExit(1)
+        return
+
+    if a.cmd == "bundle":
+        from .evidence import keygen, make_bundle
+        if a.keygen:
+            priv, pub = keygen(a.keygen)
+            print(f"wrote {priv} (private: keep it to yourself, never commit it) and {pub} (public: share it)")
+            return
+        if not a.run_dir:
+            raise SystemExit("error: give a run folder, or --keygen PATH to make a signing key")
+        out = make_bundle(a.run_dir, a.out, a.key)
+        print(f"wrote {out}" + ("" if a.key else " (unsigned; add --key to sign it)"))
+        return
+
+    if a.cmd == "verify":
+        from .evidence import print_verification, verify_bundle
+        ok, checks, manifest = verify_bundle(a.bundle, a.pubkey)
+        print_verification(ok, checks, manifest)
+        if not ok:
+            raise SystemExit(1)
+        return
 
     if a.cmd == "session":
         return _session(a)

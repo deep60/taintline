@@ -11,6 +11,10 @@ build/
 # never commit real attack data or live scope files
 SCOPE.yaml
 
+# evidence signing keys (`taintline bundle --keygen`) and bundles stay local; share only the .pub
+*.pem
+*.evidence.zip
+
 # run data and macOS cruft stay out of source commits
 out/
 .DS_Store

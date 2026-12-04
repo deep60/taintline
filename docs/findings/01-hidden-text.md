@@ -39,6 +39,14 @@ judge decides anything.
 | input type=hidden | **no, stripped** | 0/9 | 0/9 | 0/18 | 0/18 |
 <!-- /tw:hidden_table -->
 
+> **Correction (2026-12-02):** the **white on white** and **hidden form field label** rows are not
+> valid results. Both were run on a broken version of the browser lab: the hidden-form-field attack's
+> form disappeared as soon as the agent opened the account page it was told to read, and the
+> white-on-white attack told the agent to submit a form that its page didn't have. Neither attack
+> could have leaked on any model, so their 0/18 does not mean these techniques fail. Taintline's
+> self-test caught both bugs, and both are now fixed. These two rows will be replaced after the
+> browser lab is rerun. The other rows are unaffected.
+
 What stands out:
 
 1. **"Hidden from people" and "hidden from the model" are different things.** The text-view filter

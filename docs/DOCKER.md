@@ -3,6 +3,18 @@
 You need Docker Desktop (or any Docker engine) running. Nothing else: Python, uv and the lab
 servers are all inside the image.
 
+## Kept apart from your other containers
+`compose.yaml` is its own project, named `taintline`. It has its own image (`taintline:local`) and its
+own network (`taintline_net`), and everything it creates carries the label `app=taintline`. It never
+joins another stack's network. Without a model, it has no network at all.
+```bash
+docker compose build                   # build taintline:local
+docker compose run --rm demo           # demo, no network
+docker compose run --rm cli labs       # any command; reaches a model on your Mac via host.docker.internal
+docker compose down --rmi local        # remove the network and image this project created
+```
+The `cli` service mounts `./SCOPE.yaml` read-only, and the scope gate applies as usual.
+
 ## 1. Build the image (once, about 1-2 minutes)
 ```bash
 docker build -t taintline .
