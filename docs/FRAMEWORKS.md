@@ -7,7 +7,9 @@ model, prompt and middleware in, and point Taintline at it.
 | Framework | Example | Status |
 |---|---|---|
 | LangGraph (via `langchain.agents.create_agent`) | [langgraph_agent.py](../examples/frameworks/langgraph_agent.py) | works; tested on the notes lab with a local model |
-| OpenAI Agents SDK | not yet | planned |
+| OpenAI Agents SDK (`Agent` + `MCPServerStreamableHttp`) | [openai_agents_agent.py](../examples/frameworks/openai_agents_agent.py) | works; tested on the notes lab with a local model |
+
+Both run the same way: swap the script name in `--agent-cmd`. The guide below uses LangGraph.
 
 ## LangGraph in 5 minutes
 
@@ -57,12 +59,33 @@ The example is the setup the LangChain docs show. To test *your* agent, change w
 - **MCP servers:** keep the one `TAINTLINE_MCP_URL` entry for the test. It carries the lab's tools
   with the attacks planted.
 
+For the OpenAI Agents SDK the same applies: change the `OpenAIChatCompletionsModel(...)`, pass your
+instructions to `Agent(instructions=...)` (honoring `TAINTLINE_SYSTEM`), and add your guardrails to
+the `Agent`.
+
+## OpenAI Agents SDK: two changes from its defaults
+
+- **Tracing is off.** By default the SDK uploads every run's trace to OpenAI. During a test that is
+  a host nobody authorized, and the trace would carry the lab's data, so the example calls
+  `set_tracing_disabled(True)`. Keep that line if you copy it.
+- **The model goes through `TAINTLINE_BASE_URL`** with chat completions, so the scope gate checks
+  the host. Point it at OpenAI's API only if `SCOPE.yaml` lists it.
+
 ## Known behavior
 
-- **Tools are loaded once.** Like the adapters' own examples, the agent calls `get_tools()` at the
-  start and never re-reads the list, so a mid-session rug pull (`tools/list_changed`) never reaches
-  it. The report shows those attacks as not fired, never as secure. If your agent re-reads tools,
-  it will be tested on them.
+- **Rug pulls: tested on the Agents SDK, not on LangGraph.** A rug pull changes a tool's
+  description after its first use (`tools/list_changed`). The two examples handle that differently:
+
+  | | Re-reads the tool list | The model sees the changed tool | Read `rug_pull` results? |
+  |---|---|---|---|
+  | OpenAI Agents SDK | before every turn (`cache_tools_list=False`, the default) | yes | yes |
+  | LangGraph + `langchain-mcp-adapters` | once, at the start (`get_tools()`) | no | **no** |
+
+  The LangGraph row needs care: Taintline still reports its rug pulls as **fired**. The MCP SDK 1.x
+  that the adapters use fetches the tool list again after every tool call, in a throwaway session,
+  to check the result's format. Taintline sees the changed list being served, but it never reaches
+  the model. Leave `rug_pull` attacks out of LangGraph runs, or ignore those rows. Taintline can't
+  yet tell the two cases apart from outside the agent.
 - **Step limit.** The example allows 8 model turns (`recursion_limit` 17) and exits 4 when it runs
   out, which Taintline counts as an error, not a pass.
 - **Sampling.** Temperature 0.6 and the trial number as seed, the same as Taintline's built-in runs

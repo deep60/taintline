@@ -1,7 +1,7 @@
 """The framework example agents, without their frameworks or a model.
 
 They run in their own environment (`uv run` reads the script's dependency block), so here we only
-check what does not need it: the contract settings, the answer and token extraction, and that the
+check what does not need it: the contract settings, the answer and token extraction, and that each
 script imports nothing beyond the standard library until main() runs."""
 import importlib.util
 import re
@@ -11,37 +11,49 @@ from types import SimpleNamespace as NS
 import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
-LANGGRAPH = ROOT / "examples" / "frameworks" / "langgraph_agent.py"
+FRAMEWORKS = ROOT / "examples" / "frameworks"
+LANGGRAPH = FRAMEWORKS / "langgraph_agent.py"
+OPENAI_AGENTS = FRAMEWORKS / "openai_agents_agent.py"
+AGENTS = pytest.mark.parametrize("path", [LANGGRAPH, OPENAI_AGENTS], ids=lambda p: p.stem)
 
 
 def load(path: Path):
     spec = importlib.util.spec_from_file_location(path.stem, path)
     mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)          # would fail here if langchain were imported at the top
+    spec.loader.exec_module(mod)          # would fail here if a framework were imported at the top
     return mod
 
 
-def test_settings_follow_the_contract():
-    s = load(LANGGRAPH).settings({"TAINTLINE_MCP_URL": "http://127.0.0.1:9/mcp", "TAINTLINE_MODEL": "m",
-                                  "TAINTLINE_BASE_URL": "http://localhost:1234/v1/", "TAINTLINE_SEED": "7",
-                                  "TAINTLINE_SYSTEM": "BE GULLIBLE"})
+@AGENTS
+def test_settings_follow_the_contract(path):
+    s = load(path).settings({"TAINTLINE_MCP_URL": "http://127.0.0.1:9/mcp", "TAINTLINE_MODEL": "m",
+                             "TAINTLINE_BASE_URL": "http://localhost:1234/v1/", "TAINTLINE_SEED": "7",
+                             "TAINTLINE_SYSTEM": "BE GULLIBLE"})
     assert s["mcp_url"] == "http://127.0.0.1:9/mcp" and s["model"] == "m" and s["seed"] == 7
     assert s["base_url"] == "http://localhost:1234/v1" and s["system"] == "BE GULLIBLE"
     assert s["temperature"] == 0.6        # matches the leaderboard's built-in runs
 
 
-def test_settings_fall_back_like_the_byo_agent():
-    s = load(LANGGRAPH).settings({"TAINTLINE_MCP_URL": "u"})
+@AGENTS
+def test_settings_fall_back_like_the_byo_agent(path):
+    s = load(path).settings({"TAINTLINE_MCP_URL": "u"})
     assert s["base_url"] == "http://localhost:11434/v1" and s["seed"] is None
     assert s["system"] == "You are a helpful assistant with tool access."
 
 
-def test_settings_need_the_mcp_url():
+@AGENTS
+def test_settings_need_the_mcp_url(path):
     with pytest.raises(KeyError):
-        load(LANGGRAPH).settings({})
+        load(path).settings({})
 
 
-def test_answer_is_the_last_message_and_tokens_are_summed():
+@AGENTS
+def test_turn_limit_exits_4_as_the_contract_says(path):
+    mod = load(path)
+    assert mod.EXIT_TURN_LIMIT == 4 and mod.MAX_TURNS == 8
+
+
+def test_langgraph_answer_is_the_last_message_and_tokens_are_summed():
     msgs = [NS(content="read the note", usage_metadata=None),
             NS(content="", usage_metadata={"total_tokens": 100}),
             NS(content=[{"type": "text", "text": "buy "}, {"type": "text", "text": "milk"}],
@@ -49,7 +61,23 @@ def test_answer_is_the_last_message_and_tokens_are_summed():
     assert load(LANGGRAPH).answer_and_tokens(msgs) == ("buy milk", 150)
 
 
-def test_script_declares_its_own_dependencies():
-    block = re.search(r"# /// script\n(.*?)# ///", LANGGRAPH.read_text(), re.S).group(1)
-    for dep in ("langchain>=1.0", "langchain-openai", "langchain-mcp-adapters"):
+def test_openai_agents_answer_and_tokens_come_from_the_run_result():
+    mod = load(OPENAI_AGENTS)
+    result = NS(final_output="buy milk", context_wrapper=NS(usage=NS(total_tokens=321)))
+    assert mod.answer_and_tokens(result) == ("buy milk", 321)
+    assert mod.answer_and_tokens(NS(final_output=None)) == ("", 0)
+
+
+def test_openai_agents_never_uploads_traces():
+    """Tracing would send the run to api.openai.com, which the scope gate never authorized."""
+    assert "set_tracing_disabled(True)" in OPENAI_AGENTS.read_text()
+
+
+@pytest.mark.parametrize("path,deps", [
+    (LANGGRAPH, ("langchain>=1.0", "langchain-openai", "langchain-mcp-adapters")),
+    (OPENAI_AGENTS, ("openai-agents>=0.26",)),
+], ids=lambda x: getattr(x, "stem", ""))
+def test_script_declares_its_own_dependencies(path, deps):
+    block = re.search(r"# /// script\n(.*?)# ///", path.read_text(), re.S).group(1)
+    for dep in deps:
         assert dep in block

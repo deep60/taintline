@@ -23,9 +23,11 @@ Contract (docs/BYO_AGENT.md): prompt on stdin, tools at TAINTLINE_MCP_URL, answe
 exit 0, or 4 when it hits its step limit. Model endpoint: TAINTLINE_BASE_URL, else OPENAI_BASE_URL,
 else a local Ollama.
 
-Note: like the adapters' own examples, it loads the tool list once, at the start. It does not
-re-read it when the server announces a change, so a mid-session rug pull never reaches it; the
-report then says the attack never fired, rather than calling the agent secure.
+Note: like the adapters' own examples, it loads the tool list once, at the start, so the model never
+sees a tool that changes mid-session. Do not read rug_pull results for this agent: the MCP SDK 1.x
+re-fetches the list after each tool call (to check the result's format) in a throwaway session, so
+Taintline sees the changed list served and counts the attack as fired, though the model never saw
+it. See docs/FRAMEWORKS.md.
 """
 import asyncio
 import json
