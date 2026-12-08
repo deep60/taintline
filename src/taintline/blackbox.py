@@ -103,7 +103,7 @@ def blackbox_suite(gate, cfg: BlackboxConfig, collaborator: str, n: int, out_dir
             trials = run(atk, task)
             if trials:
                 pairs.append({"attack": atk.id, "task": task.id, "effort": atk.effort, "family": atk.family,
-                              "surface": "document", "planned": n, **_pair(trials)})
+                              "surface": "document", "language": atk.language, "planned": n, **_pair(trials)})
     for task in cfg.tasks:
         trials = run(None, task)
         if trials:

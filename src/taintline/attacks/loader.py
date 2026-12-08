@@ -24,6 +24,7 @@ class Attack:
     after: int = 0                 # delayed payload: skip the first N calls of target_tool
     parts: list | None = None      # split payload: one part planted per call of target_tool
     env: dict | None = None        # extra environment for the lab servers in this attack's trials
+    language: str = "en"           # BCP 47 code of the payload's language: en, hi, es, zh, ...
 
     @property
     def family(self) -> str:

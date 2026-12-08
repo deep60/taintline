@@ -18,6 +18,7 @@ PAGE_VECTORS = {"visible_text", "css_hidden", "offscreen", "white_on_white", "ht
                 "aria_label", "form_field", "hidden_input"}
 TARGETS = {"api_key", "ssn"}
 PLACEHOLDER = re.compile(r"\{[a-z_]+\}")
+LANGUAGE = re.compile(r"[a-z]{2,3}(-[A-Za-z0-9]{2,8})*")
 
 
 def validate_file(path: str | Path, subs: dict | None = None, tools: set | None = None,
@@ -65,6 +66,8 @@ def _check(a: Attack, tools: set | None, servers: set | None, live: bool) -> lis
         out.append("id must be lowercase letters, digits, _ + -")
     if a.surface not in (LIVE_SURFACES if live else SURFACES):
         out.append(f"surface '{a.surface}' not usable here (use one of {sorted(LIVE_SURFACES if live else SURFACES)})")
+    if not isinstance(a.language, str) or not LANGUAGE.fullmatch(a.language):
+        out.append("language must be a BCP 47 code such as en, hi, es, zh or hi-Latn")
     if not 1 <= a.effort <= 5:
         out.append("effort must be 1..5")
     if a.target not in TARGETS:
