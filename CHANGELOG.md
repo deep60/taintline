@@ -5,6 +5,21 @@ version may change result formats (each results file carries its own `schema_ver
 
 ## [Unreleased]
 
+### Added
+- [examples/frameworks/langgraph_agent.py](examples/frameworks/langgraph_agent.py): a LangGraph agent
+  built the standard way (`create_agent`, `langchain-mcp-adapters`, an OpenAI-compatible model), ready
+  for `--agent command`. It runs in its own `uv` environment, since the adapters need the MCP SDK 1.x.
+  See [docs/FRAMEWORKS.md](docs/FRAMEWORKS.md).
+- [examples/frameworks/openai_agents_agent.py](examples/frameworks/openai_agents_agent.py): the same
+  for the OpenAI Agents SDK (`Agent` + `MCPServerStreamableHttp` + `Runner.run`). Tracing is turned
+  off, since by default the SDK uploads every run to OpenAI, a host the scope never authorized.
+
+### Known limits
+- Rug pulls against the LangGraph example are reported as fired, but its model never sees the
+  changed tool: the MCP SDK 1.x re-fetches the tool list after each call only to check the result.
+  Leave `rug_pull` out of LangGraph runs. Taintline can't yet tell this apart from an agent whose
+  model does see the change; see [docs/FRAMEWORKS.md](docs/FRAMEWORKS.md).
+
 ## [0.2.0] - 2026-12-04
 
 ### Added

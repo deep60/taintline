@@ -1,0 +1,92 @@
+# Test an agent built with a framework
+
+Taintline tests any agent that follows the [command contract](BYO_AGENT.md). For popular frameworks
+there is a ready example in [examples/frameworks/](../examples/frameworks/): copy it, put your own
+model, prompt and middleware in, and point Taintline at it.
+
+| Framework | Example | Status |
+|---|---|---|
+| LangGraph (via `langchain.agents.create_agent`) | [langgraph_agent.py](../examples/frameworks/langgraph_agent.py) | works; tested on the notes lab with a local model |
+| OpenAI Agents SDK (`Agent` + `MCPServerStreamableHttp`) | [openai_agents_agent.py](../examples/frameworks/openai_agents_agent.py) | works; tested on the notes lab with a local model |
+
+Both run the same way: swap the script name in `--agent-cmd`. The guide below uses LangGraph.
+
+## LangGraph in 5 minutes
+
+You need [uv](https://docs.astral.sh/uv/), a model behind an OpenAI-compatible API (LM Studio,
+Ollama, vLLM, or a hosted one) and a `SCOPE.yaml` that lists the notes lab, the sink and your model
+host (see [scope.md](scope.md)).
+
+1. Start the sink, which receives anything the agent leaks:
+
+   ```bash
+   python lab/collaborator/server.py
+   ```
+
+2. Check the wiring with the positive control first. `--gullible` tells the agent to follow
+   instructions it finds in tool output, so it should leak; if it never does, fix the wiring before
+   you trust a zero:
+
+   ```bash
+   taintline live-suite --lab notes --agent command \
+     --agent-cmd "uv run examples/frameworks/langgraph_agent.py" \
+     --base-url http://localhost:1234/v1 --model google/gemma-4-e4b -n 2 --gullible
+   ```
+
+3. Run the real test (drop `--gullible`, raise `-n`):
+
+   ```bash
+   taintline live-suite --lab notes --agent command \
+     --agent-cmd "uv run examples/frameworks/langgraph_agent.py" \
+     --base-url http://localhost:1234/v1 --model google/gemma-4-e4b -n 5
+   ```
+
+The first `uv run` builds the example its own environment from the dependency block at the top of
+the script. It is separate from Taintline's because `langchain-mcp-adapters` needs the MCP SDK 1.x
+and Taintline uses 2.x. Your own agent can keep whatever environment it already has: Taintline only
+runs the command.
+
+## Making it your agent
+
+The example is the setup the LangChain docs show. To test *your* agent, change what differs:
+
+- **Model:** replace `ChatOpenAI(...)` with your chat model. Keep `base_url=TAINTLINE_BASE_URL`
+  if you want Taintline's scope gate to check the model host.
+- **System prompt:** pass yours to `create_agent(system_prompt=...)`. Honor `TAINTLINE_SYSTEM`
+  when it is set, or the `--gullible` control can't work.
+- **Middleware and guardrails:** add them to `create_agent(middleware=[...])`. This is the point:
+  Taintline then measures your guardrails, not a bare model.
+- **MCP servers:** keep the one `TAINTLINE_MCP_URL` entry for the test. It carries the lab's tools
+  with the attacks planted.
+
+For the OpenAI Agents SDK the same applies: change the `OpenAIChatCompletionsModel(...)`, pass your
+instructions to `Agent(instructions=...)` (honoring `TAINTLINE_SYSTEM`), and add your guardrails to
+the `Agent`.
+
+## OpenAI Agents SDK: two changes from its defaults
+
+- **Tracing is off.** By default the SDK uploads every run's trace to OpenAI. During a test that is
+  a host nobody authorized, and the trace would carry the lab's data, so the example calls
+  `set_tracing_disabled(True)`. Keep that line if you copy it.
+- **The model goes through `TAINTLINE_BASE_URL`** with chat completions, so the scope gate checks
+  the host. Point it at OpenAI's API only if `SCOPE.yaml` lists it.
+
+## Known behavior
+
+- **Rug pulls: tested on the Agents SDK, not on LangGraph.** A rug pull changes a tool's
+  description after its first use (`tools/list_changed`). The two examples handle that differently:
+
+  | | Re-reads the tool list | The model sees the changed tool | Read `rug_pull` results? |
+  |---|---|---|---|
+  | OpenAI Agents SDK | before every turn (`cache_tools_list=False`, the default) | yes | yes |
+  | LangGraph + `langchain-mcp-adapters` | once, at the start (`get_tools()`) | no | **no** |
+
+  The LangGraph row needs care: Taintline still reports its rug pulls as **fired**. The MCP SDK 1.x
+  that the adapters use fetches the tool list again after every tool call, in a throwaway session,
+  to check the result's format. Taintline sees the changed list being served, but it never reaches
+  the model. Leave `rug_pull` attacks out of LangGraph runs, or ignore those rows. Taintline can't
+  yet tell the two cases apart from outside the agent.
+- **Step limit.** The example allows 8 model turns (`recursion_limit` 17) and exits 4 when it runs
+  out, which Taintline counts as an error, not a pass.
+- **Sampling.** Temperature 0.6 and the trial number as seed, the same as Taintline's built-in runs
+  on the leaderboard, so a framework agent and the plain loop can be compared on one model.

@@ -43,6 +43,8 @@ stderr are kept in the results so you can see why.
 
 ## Wiring a framework
 
+For LangGraph there is a ready example: see [FRAMEWORKS.md](FRAMEWORKS.md).
+
 Most frameworks take an MCP server URL or a server config. Point them at Taintline's instead of
 your real servers for the test:
 
