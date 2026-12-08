@@ -13,6 +13,9 @@ version may change result formats (each results file carries its own `schema_ver
 - [examples/frameworks/openai_agents_agent.py](examples/frameworks/openai_agents_agent.py): the same
   for the OpenAI Agents SDK (`Agent` + `MCPServerStreamableHttp` + `Runner.run`). Tracing is turned
   off, since by default the SDK uploads every run to OpenAI, a host the scope never authorized.
+- A first comparison in [docs/FRAMEWORKS.md](docs/FRAMEWORKS.md): gemma-4-e4b on the notes lab leaked
+  8% through the plain loop, 6% through LangGraph and 3% through the Agents SDK (120 trials each),
+  with no significant difference between them.
 
 ### Known limits
 - Rug pulls against the LangGraph example are reported as fired, but its model never sees the
