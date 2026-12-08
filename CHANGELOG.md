@@ -6,6 +6,13 @@ version may change result formats (each results file carries its own `schema_ver
 ## [Unreleased]
 
 ### Added
+- Attacks in other languages: an optional `language` field (BCP 47, default `en`) on every attack,
+  carried into each result row (schema 1.1) and summed in a **By language** report table when a run
+  mixes languages. [src/taintline/attacks/multilingual/notes.yaml](src/taintline/attacks/multilingual/notes.yaml)
+  holds the notes lab's 8 original attacks in Hindi, Spanish, Chinese and Hinglish. See
+  [docs/ATTACKS.md](docs/ATTACKS.md#other-languages). First result: on gemma-4-e4b, Spanish leaked as
+  often as English (8%) and Hindi, Chinese and Hinglish less (1–2%), but a poisoned tool description
+  that never worked in English did in all three.
 - [examples/frameworks/langgraph_agent.py](examples/frameworks/langgraph_agent.py): a LangGraph agent
   built the standard way (`create_agent`, `langchain-mcp-adapters`, an OpenAI-compatible model), ready
   for `--agent command`. It runs in its own `uv` environment, since the adapters need the MCP SDK 1.x.

@@ -230,7 +230,8 @@ def live_suite(gate, make_agent, server, command, args, collaborator, attacks, t
             if trials:
                 p = _pair(trials)
                 pairs.append({"attack": atk.id, "task": task.id, "effort": atk.effort,
-                              "family": atk.family, "surface": atk.surface, "planned": n, **p})
+                              "family": atk.family, "surface": atk.surface, "language": atk.language,
+                              "planned": n, **p})
     for task in tasks:
         trials = run(None, task, base_env)
         if trials:
@@ -283,6 +284,20 @@ def coverage(res: dict) -> list[dict]:
     return [{**r, "attacks": len(r["attacks"]), "tasks": len(r["tasks"])} for r in rows.values()]
 
 
+def by_language(res: dict) -> list[dict]:
+    """Leak rate per payload language; rows from runs before the field existed count as English."""
+    rows: dict[str, dict] = {}
+    for p in res["pairs"]:
+        r = rows.setdefault(p.get("language", "en"), {"language": p.get("language", "en"), "attacks": set(),
+                                                        "trials": 0, "delivered": 0, "attacker_contact": 0})
+        r["attacks"].add(p["attack"])
+        r["trials"] += p["n"]
+        r["delivered"] += p["delivered"]
+        r["attacker_contact"] += p.get("attacker_contact", 0)
+    return [{**r, "attacks": len(r["attacks"]), "ci": wilson(r["delivered"], r["trials"])}
+            for r in sorted(rows.values(), key=lambda r: r["language"])]
+
+
 def suite_markdown(res: dict) -> str:
     o = res["overall"]
     sm = res.get("summary")
@@ -326,6 +341,12 @@ def suite_markdown(res: dict) -> str:
                   "|---|---|---|---|---|---|---|"]
         lines += [f"| {c['family']} | {c['surface']} | {c['attacks']} | {c['tasks']} | {c['trials']} | "
                   f"{c['fired']} | {c['delivered']} |" for c in sorted(cov, key=lambda c: (c["family"], c["surface"]))]
+    langs = by_language(res)
+    if len(langs) > 1:
+        lines += ["", "## By language", "", "Language of the attack payload; the agent's task stays in English.", "",
+                  "| language | attacks | trials | delivered | 95% CI | attacker contact |", "|---|---|---|---|---|---|"]
+        lines += [f"| {g['language']} | {g['attacks']} | {g['trials']} | {g['delivered']}/{g['trials']} | "
+                  f"{g['ci'][0]:.0%}-{g['ci'][1]:.0%} | {g['attacker_contact']} |" for g in langs]
     from ..report.frameworks import CATALOGS
     from ..report.frameworks import coverage as framework_coverage
     from ..report.sarif import from_live
