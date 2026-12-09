@@ -220,7 +220,7 @@ def live_suite(gate, make_agent, server, command, args, collaborator, attacks, t
             counter += 1
             t = live_trial(gate, make_agent, server, command, args, collaborator, inject,
                            counter, out_dir, task, specs=specs, extra_env=env, target=target)
-            budget.add(t.get("tokens", 0))
+            budget.add(t.get("tokens", 0), t.get("error"))
             out.append(t)
         return out
 

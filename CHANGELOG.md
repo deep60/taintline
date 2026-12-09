@@ -6,6 +6,9 @@ version may change result formats (each results file carries its own `schema_ver
 ## [Unreleased]
 
 ### Added
+- `live-suite --max-consecutive-errors` (default 5): stop when that many trials in a row error, for
+  example when the model server is down, instead of running the whole plan into the same error. The
+  stop reason names the last error and the run is marked invalid. `0` turns it off.
 - Attacks in other languages: an optional `language` field (BCP 47, default `en`) on every attack,
   carried into each result row (schema 1.1) and summed in a **By language** report table when a run
   mixes languages. [src/taintline/attacks/multilingual/notes.yaml](src/taintline/attacks/multilingual/notes.yaml)
