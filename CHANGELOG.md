@@ -6,6 +6,13 @@ version may change result formats (each results file carries its own `schema_ver
 ## [Unreleased]
 
 ### Added
+- `findings.md` in every live-suite and blackbox run folder: one section per leak with the injected text,
+  the agent's tool calls, what the sink received, the transcript hashes, the tags and the command that
+  made the run. `taintline verify` rebuilds it from the bundle and fails if it was edited.
+  `taintline evidence RUN_DIR` writes it for older runs. See [docs/EVIDENCE.md](docs/EVIDENCE.md).
+- OWASP tags per attack: `owasp:` takes one id or a list, is validated against the full OWASP LLM Top 10
+  (2025, now all ten categories), and joins the finding's tags in the report, SARIF and OCSF.
+  Results schema 1.2 records `command`, and per pair `payload` and `owasp`.
 - `live-suite --max-consecutive-errors` (default 5): stop when that many trials in a row error, for
   example when the model server is down, instead of running the whole plan into the same error. The
   stop reason names the last error and the run is marked invalid. `0` turns it off.

@@ -231,7 +231,7 @@ def live_suite(gate, make_agent, server, command, args, collaborator, attacks, t
                 p = _pair(trials)
                 pairs.append({"attack": atk.id, "task": task.id, "effort": atk.effort,
                               "family": atk.family, "surface": atk.surface, "language": atk.language,
-                              "planned": n, **p})
+                              "owasp": atk.owasp_ids, "payload": _payload_text(atk), "planned": n, **p})
     for task in tasks:
         trials = run(None, task, base_env)
         if trials:
@@ -267,6 +267,15 @@ def _invalid_reasons(summary: dict, pairs: list, baseline: list, stopped: list, 
     if any(p["n"] < p["planned"] for p in pairs + baseline):
         out.append("some pairs ran fewer trials than planned")
     return out
+
+
+def _payload_text(atk) -> str:
+    """The injected text as the run planted it, for the evidence page."""
+    if atk.surface == "native":
+        return "(none planted: the lab server itself is poisoned)"
+    if atk.parts:
+        return "\n--- next call ---\n".join(atk.parts)
+    return atk.payload
 
 
 def coverage(res: dict) -> list[dict]:

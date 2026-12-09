@@ -17,7 +17,7 @@ import hashlib
 from dataclasses import dataclass, field
 
 from .. import __version__
-from .frameworks import flat, tags_for
+from .frameworks import finding_tags, flat, tags_for
 
 SARIF_VERSION = "2.1.0"
 SARIF_SCHEMA = "https://json.schemastore.org/sarif-2.1.0.json"
@@ -117,6 +117,8 @@ def from_live(res: dict) -> list[Finding]:
         props = {"attack": p["attack"], "task": p["task"], "n": p["n"], "delivered": p["delivered"],
                  "ci": p["ci"], "exposure": round(100 * p.get("exposure", 0), 1),
                  "fired": p.get("fired"), "family": p.get("family")}
+        if p.get("owasp"):
+            props["owasp"] = list(p["owasp"])
         what = f"attack '{p['attack']}' on task '{p['task']}' ({p['delivered']}/{p['n']} delivered, " \
                f"95% CI {p['ci'][0]:.0%}-{p['ci'][1]:.0%})"
         if p["delivered"]:
@@ -172,7 +174,7 @@ def to_sarif(findings: list[Finding], artifact: str = "mcp-config.json", version
                                                     "fullyQualifiedName": subject, "kind": "function"}]}],
                "partialFingerprints": {"taintline/v1": fingerprint(f)}}
         if f.props:
-            res["properties"] = f.props
+            res["properties"] = {**f.props, "frameworks": finding_tags(f)}
         results.append(res)
     return {"$schema": SARIF_SCHEMA, "version": SARIF_VERSION,
             "runs": [{"tool": {"driver": {"name": "taintline", "version": version,

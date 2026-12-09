@@ -18,7 +18,7 @@ import time
 from pathlib import Path
 
 from .. import __version__
-from .frameworks import flat, tags_for
+from .frameworks import finding_tags, flat
 from .sarif import Finding, _rule_text, fingerprint
 
 OCSF_VERSION = "1.1.0"
@@ -53,7 +53,7 @@ def to_ocsf(findings: list[Finding], version: str = __version__, now_ms: int | N
                              "types": [f.rule, *flat(f.rule)]},
             "resources": [{"type": "MCP tool" if f.tool else "MCP server", "name": f.tool or f.server or "run",
                            "uid": subject}],
-            "unmapped": {"rule": f.rule, "frameworks": tags_for(f.rule), **({"props": f.props} if f.props else {})},
+            "unmapped": {"rule": f.rule, "frameworks": finding_tags(f), **({"props": f.props} if f.props else {})},
         }
         events.append(ev)
     return events
