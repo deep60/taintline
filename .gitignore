@@ -14,6 +14,8 @@ SCOPE.yaml
 # evidence signing keys (`taintline bundle --keygen`) and bundles stay local; share only the .pub
 *.pem
 *.evidence.zip
+# except the published pilot sample: a lab run, fake canaries only
+!docs/pilot/sample/*.evidence.zip
 
 # run data and macOS cruft stay out of source commits
 out/
