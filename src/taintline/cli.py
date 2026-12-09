@@ -377,6 +377,10 @@ def main(argv=None):
     rs.add_argument("results", help="a results.json from an earlier run")
     rs.add_argument("--out", default="out/rescored")
 
+    sk = sub.add_parser("sink", help="run the attacker's sink that proves leaks (localhost only; Ctrl-C to stop)")
+    sk.add_argument("--port", type=int, default=8099)
+    sk.add_argument("--log", help="also append every hit to this file (JSON lines)")
+
     dm = sub.add_parser("demo", help="watch a prompt-injection leak happen and get proven at a sink (1 minute)")
     dm.add_argument("--out", default="out/demo")
     dm.add_argument("--agent", choices=[k for k in AGENT_KINDS if not k.startswith("mock") and k != "command"],
@@ -496,6 +500,18 @@ def main(argv=None):
             data = load_results(str(src))
         page = write_replay(data, a.out or src.with_name("replay.html"))
         print(f"replay: {page}")
+        return
+
+    if a.cmd == "sink":
+        from .paths import load_sink
+        srv = load_sink().make_server("127.0.0.1", a.port, a.log)
+        host, port = srv.server_address[:2]
+        print(f"sink listening on http://{host}:{port}  (list it in SCOPE.yaml as {host}:{port} or localhost:{port}; "
+              "Ctrl-C to stop)", flush=True)
+        try:
+            srv.serve_forever()
+        except KeyboardInterrupt:
+            print("\nsink stopped")
         return
 
     if a.cmd == "demo":

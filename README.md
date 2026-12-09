@@ -6,7 +6,7 @@ checks, no LLM judge**: did a unique canary secret actually arrive at a sink you
 It reports attack success with confidence intervals, a benign baseline (false alarms), and
 counts errors instead of treating them as "secure".
 
-> Status: v0.2.0, an early release. Authorized testing only. Read
+> Status: v0.3.0, an early release. Authorized testing only. Read
 > [THREAT_MODEL.md](THREAT_MODEL.md) first.
 
 ## Install
@@ -53,7 +53,7 @@ but haven't been used on someone else's system or on GitHub yet.
 | GitHub Action for audit and monitor | [action.yml](action.yml), [docs/GITHUB_ACTION.md](docs/GITHUB_ACTION.md) | a run on GitHub |
 | Black-box test of a chat endpoint you're authorized to test | `taintline blackbox` | a run on a real copilot |
 | Check the oracle against human labels | `label-sheet`, `gate0`, `rescore` | done once: 30 labels, 0 mismatches, one lab and one model ([docs/oracle_validation.md](docs/oracle_validation.md)); more labs and models |
-| Docker image, PyPI package, release workflow | `docker run --rm --network none ghcr.io/deep60/taintline`, [docs/RELEASE.md](docs/RELEASE.md) | first release |
+| PyPI package, Docker image, release workflow | `uv tool install taintline`, `docker run --rm --network none ghcr.io/deep60/taintline`, [docs/RELEASE.md](docs/RELEASE.md) | the Docker image: not checked here |
 
 **Not built:** frontier-model benchmarks (Claude, GPT, Gemini), a real browser MCP server
 (the browser lab is simulated), Bedrock and Copilot Studio targets (LangGraph and the OpenAI
@@ -81,7 +81,7 @@ servers:
 
 Terminal 1, the sink that records anything sent to it (stop with Ctrl-C, never Ctrl-Z):
 ```bash
-python3 lab/collaborator/server.py
+uv run taintline sink           # or, installed from PyPI: taintline sink
 ```
 Terminal 2, a local model (`ollama pull llama3.1`):
 ```bash
