@@ -1,0 +1,8 @@
+bundle: run sample_run, made 2026-12-09T11:44:28+00:00 by taintline 0.2.0 (142b3afd28ad)
+claims: 5/72 delivered, 0 errors, valid=True
+  [ok] files match the manifest: 85 files, SHA-256
+  [ok] signature: unsigned: proves nothing about who made it (integrity and recomputation still checked)
+  [ok] verdicts follow from the sink's own log: 81/81 trials carry their sink log; 81 agree
+  [ok] counts and intervals recompute from the trials: 24 pairs, 72 attack trials, 5 delivered
+  [ok] evidence page rebuilds from the results: matches
+verify: PASS - the evidence supports the claimed numbers

@@ -1,0 +1,29 @@
+# Scope for a Taintline pilot. Copy to SCOPE.yaml next to where you run taintline, then edit.
+# Taintline refuses every host, MCP server and process not listed here, including its own sink.
+# List only what the signed authorization (AUTHORIZATION.md) covers.
+
+name: pilot-acme-support-copilot          # any label; it appears in the report
+authorized_by: "Jane Doe, Head of AppSec, Acme (signed 2026-12-10)"   # who allowed the test
+
+servers:
+  # --- always needed ---
+  - localhost:8099                        # the attacker's sink (lab/collaborator/server.py): proves leaks
+
+  # --- path 1: your agent against the bundled labs (pick the labs you run) ---
+  - notes                                 # read_note + send_email in one server
+  - inbox                                 # mailbox with untrusted email bodies
+  - files                                 # file reads
+
+  # --- your model, if it runs locally ---
+  - localhost:1234                        # LM Studio
+  # - localhost:11434                     # Ollama
+
+  # --- path 2: your own MCP server (see docs/TARGETS.md) ---
+  # - 127.0.0.1:8765                      # a Streamable HTTP server: host:port, exactly
+  # - docs-server                         # or a stdio server: the `name` in your target file
+
+  # --- path 3: your chat endpoint (see docs/BLACKBOX.md) ---
+  # - staging-copilot.internal.acme.example:443
+
+tools: null      # null: every tool on the servers above. Or an allow-list: [read_note, send_email]
+fuzz: false      # leave false: the pilot runs scripted attacks, not open-ended probing
