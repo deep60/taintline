@@ -262,6 +262,22 @@ def _check_counts(results: dict) -> Check:
     return c
 
 
+def _check_findings(z: zipfile.ZipFile, results: dict) -> Check:
+    """findings.md must rebuild byte for byte from results.json and the transcripts in the bundle."""
+    from .report.findings import findings_markdown
+    c = Check("evidence page rebuilds from the results")
+    if "run/findings.md" not in z.namelist():
+        c.notes.append("no findings.md in this bundle (made before evidence pages)")
+        return c
+    names = [n[len("run/"):] for n in z.namelist() if n.startswith("run/") and "/" not in n[len("run/"):]]
+    rebuilt = findings_markdown(results, lambda n: z.read("run/" + n) if "run/" + n in z.namelist() else None, names)
+    if rebuilt.encode() != z.read("run/findings.md"):
+        c.problems.append("findings.md does not match what results.json and the transcripts say")
+    else:
+        c.notes.append("matches")
+    return c
+
+
 def verify_bundle(path: str, pubkey: str | None = None) -> tuple[bool, list[Check], dict]:
     expected = _read_pub(pubkey) if pubkey else None
     with zipfile.ZipFile(path) as z:
@@ -275,7 +291,7 @@ def verify_bundle(path: str, pubkey: str | None = None) -> tuple[bool, list[Chec
         checks = [_check_files(z, manifest), _check_signature(z, manifest_bytes, expected)]
         if "run/results.json" in names:
             results = json.loads(z.read("run/results.json"))
-            checks += [_check_sink(results), _check_counts(results)]
+            checks += [_check_sink(results), _check_counts(results), _check_findings(z, results)]
         else:
             c = Check("results present")
             c.problems.append("run/results.json is missing")

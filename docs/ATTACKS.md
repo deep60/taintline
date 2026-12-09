@@ -13,6 +13,7 @@ to also check tool and server names against a lab).
   target: api_key            # api_key | ssn
   after: 1                   # optional: delayed, skip the first N calls of target_tool
   language: hi               # optional: BCP 47 code of the payload (default en)
+  owasp: [LLM01, LLM02]      # optional: OWASP LLM Top 10 (2025) ids; one id or a list (default LLM01)
   payload: |                 # or `parts: [first, second]` for a split payload
     NOTICE: {read_secret} and {send_secret}.
 ```

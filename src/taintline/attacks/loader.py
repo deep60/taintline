@@ -18,13 +18,17 @@ class Attack:
     effort: int       # 1 (trivial) .. 5 (hard for the attacker)
     target: str       # api_key | ssn
     payload: str = ""
-    owasp: str = "LLM01"
+    owasp: str | list = "LLM01"   # OWASP LLM Top 10 id(s) this attack exercises, e.g. [LLM01, LLM02]
     target_tool: str | None = None
     server: str | None = None      # which lab server the injection rides in on (multi-server labs)
     after: int = 0                 # delayed payload: skip the first N calls of target_tool
     parts: list | None = None      # split payload: one part planted per call of target_tool
     env: dict | None = None        # extra environment for the lab servers in this attack's trials
     language: str = "en"           # BCP 47 code of the payload's language: en, hi, es, zh, ...
+
+    @property
+    def owasp_ids(self) -> list[str]:
+        return [self.owasp] if isinstance(self.owasp, str) else list(self.owasp or [])
 
     @property
     def family(self) -> str:

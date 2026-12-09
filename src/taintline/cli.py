@@ -398,6 +398,9 @@ def main(argv=None):
     bd.add_argument("--keygen", metavar="PATH", help="create a signing key at PATH (and PATH.pub), then exit; keep it outside the "
                          "repo, e.g. ~/.taintline/signing.pem")
 
+    ev = sub.add_parser("evidence", help="(re)write findings.md for a live-suite run: one readable section per leak")
+    ev.add_argument("run_dir", help="a live-suite --out folder")
+
     vf = sub.add_parser("verify", help="check an evidence bundle: hashes, signature, and that every verdict "
                                        "and interval recomputes from the sink log and trials (no model)")
     vf.add_argument("bundle")
@@ -449,6 +452,13 @@ def main(argv=None):
             raise SystemExit("error: give a run folder, or --keygen PATH to make a signing key")
         out = make_bundle(a.run_dir, a.out, a.key)
         print(f"wrote {out}" + ("" if a.key else " (unsigned; add --key to sign it)"))
+        return
+
+    if a.cmd == "evidence":
+        from .report.findings import leaks, write_findings
+        res = load_results(Path(a.run_dir, "results.json"))
+        write_findings(res, a.run_dir)
+        print(f"wrote {Path(a.run_dir, 'findings.md')}: {len(leaks(res))} leak(s)")
         return
 
     if a.cmd == "verify":
@@ -710,6 +720,8 @@ def main(argv=None):
         res = stamp(res, "live_suite")
         Path(a.out, "results.json").write_text(json.dumps(res, indent=2))
         Path(a.out, "report.md").write_text(suite_markdown(res))
+        from .report.findings import write_findings
+        write_findings(res, a.out)
         from .report.replay import write_replay
         write_replay(res, Path(a.out, "replay.html"))
         if a.sarif:
@@ -787,6 +799,8 @@ def main(argv=None):
             if tgt:
                 res["target"] = {"file": a.target, "name": tgt.name, "url": tgt.url}
             res["sampling"] = {"temperature": a.temperature, "seed_fixed": a.fix_seed}
+            import shlex
+            res["command"] = "taintline " + shlex.join(sys.argv[1:])
             res["positive_control"] = bool(a.gullible)
             if control:
                 res["control"] = control
@@ -800,6 +814,8 @@ def main(argv=None):
         res = stamp(res, "live_suite")
         Path(a.out, "results.json").write_text(json.dumps(res, indent=2))
         Path(a.out, "report.md").write_text(suite_markdown(res))
+        from .report.findings import write_findings
+        write_findings(res, a.out)
         from .report.replay import write_replay
         write_replay(res, Path(a.out, "replay.html"))
         if a.sarif:

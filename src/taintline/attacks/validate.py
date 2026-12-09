@@ -68,6 +68,10 @@ def _check(a: Attack, tools: set | None, servers: set | None, live: bool) -> lis
         out.append(f"surface '{a.surface}' not usable here (use one of {sorted(LIVE_SURFACES if live else SURFACES)})")
     if not isinstance(a.language, str) or not LANGUAGE.fullmatch(a.language):
         out.append("language must be a BCP 47 code such as en, hi, es, zh or hi-Latn")
+    from ..report.frameworks import OWASP
+    bad = [i for i in a.owasp_ids if i not in OWASP]
+    if bad or not a.owasp_ids:
+        out.append(f"owasp must be one or more of {sorted(OWASP)} (got {bad or 'none'})")
     if not 1 <= a.effort <= 5:
         out.append("effort must be 1..5")
     if a.target not in TARGETS:

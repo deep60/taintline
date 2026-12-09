@@ -107,6 +107,8 @@ uv run taintline live-suite --server notes --command python --arg lab/servers/no
 - **failed attempts**: the agent tried to leak but the tool call errored.
 - **errors** are agent/API failures. They are never counted as "secure".
 - Small n gives wide intervals. At n=5, zero hits still allows a true rate up to about 43%.
+- **findings.md** in the run folder shows each leak step by step; `taintline bundle` and `taintline verify`
+  let someone else check it without rerunning anything. See [docs/EVIDENCE.md](docs/EVIDENCE.md).
 
 ## Watch a real MCP server for tampering
 ```bash
