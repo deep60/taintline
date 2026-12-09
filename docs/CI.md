@@ -20,6 +20,11 @@ An invalid run never passes: exit 3 means "this result is not evidence", not "se
 `--dry-run` prints the plan. Token counts come from the agent's own usage fields (Anthropic, OpenAI-compatible,
 Ollama); a target that reports none counts as 0 tokens, so use `--max-minutes` as well.
 
+`--max-consecutive-errors` (default 5) stops the run when that many trials in a row error, and names
+the last error. One error already makes a run invalid, so a streak means the setup is broken: the model
+server is down, `--base-url` has the wrong port, or the agent crashes on start. Without it, a dead
+server turns a 4-hour plan into 4 hours of identical errors. `0` turns it off.
+
 ## SARIF
 `--sarif PATH` on `enumerate`, `monitor` and `live-suite`, or `taintline sarif --scan/--drift/--live --out`.
 Results anchor to `--artifact` (default `mcp-config.json`) because MCP findings live on a server's tool, not

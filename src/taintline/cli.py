@@ -316,6 +316,8 @@ def main(argv=None):
     ls2.add_argument("--max-trials", type=int, help="refuse to start if the plan needs more trials than this")
     ls2.add_argument("--max-minutes", type=float, help="stop between trials after this long; the run is then invalid")
     ls2.add_argument("--max-tokens", type=int, help="stop between trials after this many model tokens; invalid")
+    ls2.add_argument("--max-consecutive-errors", type=int, default=5,
+                     help="stop after this many errored trials in a row, e.g. a dead model server (0: never)")
     ls2.add_argument("--dry-run", action="store_true", help="print the plan (pairs, trials) and exit; no calls")
     ls2.add_argument("--sarif", help="also write SARIF 2.1.0 findings to this path")
     ls2.add_argument("--artifact", default="mcp-config.json", help="file SARIF results are anchored to")
@@ -759,7 +761,8 @@ def main(argv=None):
                 a.n = max(1, -(-total // max(1, len(attacks) * len(tasks))))
                 print(f"plan: --target-width {a.target_width:.0%} needs about {total} attack trials in all "
                       f"-> n={a.n} per pair", file=sys.stderr)
-            budget = Budget(a.max_trials, a.max_minutes * 60 if a.max_minutes else None, a.max_tokens)
+            budget = Budget(a.max_trials, a.max_minutes * 60 if a.max_minutes else None, a.max_tokens,
+                            a.max_consecutive_errors)
             planned = (len(attacks) + 1) * len(tasks) * a.n
             print(f"plan: {len(attacks)} attacks x {len(tasks)} tasks + baseline, n={a.n} -> {planned} trials",
                   file=sys.stderr)
@@ -817,6 +820,9 @@ def main(argv=None):
               f"replay={Path(a.out, 'replay.html')}")
         if o["errors"]:
             print(f"WARNING: {o['errors']} trial(s) errored; errors are NOT counted as secure.")
+        if (res.get("budget") or {}).get("stopped_by"):
+            b = res["budget"]
+            print(f"STOPPED after {b['trials']}/{b['planned_trials']} trials: {b['stopped_by']}")
         t = res["trust"]
         flagged = [c["check"] for c in t["checks"] if c["status"] in ("warn", "fail")]
         print(f"trust: {t['label']}" + (f" ({', '.join(flagged)})" if flagged else ""))

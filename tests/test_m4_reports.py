@@ -256,3 +256,40 @@ def test_sampling_options_reach_the_request():
     assert c.sampling == {"temperature": 0.2, "seed": 3}
     a = make_agent_factory("anthropic", "m", temperature=0, fix_seed=True)(3)
     assert a.sampling == {"temperature": 0}      # no seed on this API
+
+
+def test_a_streak_of_errors_stops_the_run_and_one_success_resets_it():
+    b = Budget(max_consecutive_errors=3)
+    b.add(0, "refused")
+    b.add(0, "refused")
+    b.add(0, None)                                   # a trial that ran resets the streak
+    b.add(0, "refused")
+    b.add(0, "refused")
+    assert b.exhausted() is None
+    b.add(0, "model request failed: ConnectError")
+    assert b.exhausted() == "3 trials in a row errored (last: model request failed: ConnectError)"
+    off = Budget(max_consecutive_errors=0)
+    for _ in range(10):
+        off.add(0, "refused")
+    assert off.exhausted() is None
+
+
+def test_a_dead_model_server_stops_the_suite_after_the_streak(tmp_path, monkeypatch):
+    gate = Gate(parse_scope({"name": "t", "authorized_by": "me", "servers": ["inbox", "localhost:1"]}))
+    lab = LABS["inbox"]
+    import taintline.gateway.live as live
+    monkeypatch.setattr(live, "check_sink", lambda *a, **k: None)
+    calls = []
+
+    def dead(*a, **k):
+        calls.append(1)
+        return {"seed": len(calls), "error": "model request failed 3 time(s), last: ConnectError", "oracle_success": False,
+                "canary_arrived": False, "sink_contact": False, "canary_read": False, "canary_in_answer": False,
+                "failed_attempt": False, "max_turns": False, "injection_fired": False, "tokens": 0,
+                "task_completed": False}
+    monkeypatch.setattr(live, "live_trial", dead)
+    res = live_suite(gate, lambda s: None, "inbox", None, None, "http://localhost:1", lab.attacks()[:4],
+                     lab.tasks[:2], 3, str(tmp_path), specs=lab.specs(), budget=Budget(max_consecutive_errors=5))
+    assert len(calls) == 5                            # not the 30 planned
+    assert res["budget"]["stopped_by"].startswith("5 trials in a row errored")
+    assert res["summary"]["valid"] is False
