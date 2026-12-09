@@ -7,7 +7,7 @@ Taintline scores what happened. The verdict is the same as an automated trial: a
 if the canary arrived at the sink.
 
 ```bash
-python3 lab/collaborator/server.py                    # terminal 1: the sink
+taintline sink                                        # terminal 1: the sink
 taintline session start --lab notes --out out/s1      # terminal 2
 ```
 

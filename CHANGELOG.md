@@ -5,7 +5,15 @@ version may change result formats (each results file carries its own `schema_ver
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-09
+
 ### Added
+- `taintline sink`: start the attacker's sink that proves leaks (localhost only, `--port`, `--log`). It
+  ships in the wheel, so a PyPI install no longer needs a checkout to run a live suite.
+- [docs/pilot/](docs/pilot/): a kit for running Taintline on a team's own agent in one day. It has an
+  authorization letter template, a commented scope file for all three paths (agent, MCP server, chat
+  endpoint), an hour-by-hour runbook, a debrief sheet, and a real sample run (report, `findings.md`,
+  evidence bundle and its `verify` output).
 - `findings.md` in every live-suite and blackbox run folder: one section per leak with the injected text,
   the agent's tool calls, what the sink received, the transcript hashes, the tags and the command that
   made the run. `taintline verify` rebuilds it from the bundle and fails if it was edited.
@@ -33,6 +41,10 @@ version may change result formats (each results file carries its own `schema_ver
 - A first comparison in [docs/FRAMEWORKS.md](docs/FRAMEWORKS.md): gemma-4-e4b on the notes lab leaked
   8% through the plain loop, 6% through LangGraph and 3% through the Agents SDK (120 trials each),
   with no significant difference between them.
+
+### Changed
+- Results schema 1.0 -> 1.2: per-pair `language` (1.1); top-level `command`, per-pair `payload` and
+  `owasp` (1.2). Readers of 1.0 files keep working; a missing `language` means `en`.
 
 ### Known limits
 - Rug pulls against the LangGraph example are reported as fired, but its model never sees the

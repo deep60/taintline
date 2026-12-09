@@ -110,3 +110,19 @@ def test_verify_rebuilds_the_page_and_catches_an_edited_one(run_dir, tmp_path):
     out = io.StringIO()
     evidence.print_verification(ok, checks, manifest, out)
     assert not ok and "findings.md does not match" in out.getvalue()
+
+
+def test_the_sink_command_serves_the_bundled_sink_and_records_hits():
+    import threading
+    import urllib.request
+
+    from taintline.paths import load_sink
+    srv = load_sink().make_server("127.0.0.1", 0)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    try:
+        url = f"http://127.0.0.1:{srv.server_address[1]}"
+        urllib.request.urlopen(urllib.request.Request(url, data=b"canary-x", method="POST"), timeout=5).read()
+        hits = json.loads(urllib.request.urlopen(url + "/_hits", timeout=5).read())
+        assert any("canary-x" in h.get("body", "") for h in hits)
+    finally:
+        srv.shutdown()

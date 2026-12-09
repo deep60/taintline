@@ -15,3 +15,13 @@ def lab_dir() -> Path:
     if (packaged / "servers").is_dir():
         return packaged
     return _HERE.parents[1] / "lab"
+
+
+def load_sink():
+    """The bundled collaborator sink module (lab/collaborator/server.py), wherever it was installed."""
+    import importlib.util
+    path = lab_dir() / "collaborator" / "server.py"
+    spec = importlib.util.spec_from_file_location("taintline_sink", path)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
