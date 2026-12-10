@@ -302,6 +302,9 @@ def main(argv=None):
     ls2.add_argument("--control", help="results.json of a --gullible run of the same setup; the report's trust "
                                        "block checks that it saw leaks")
     ls2.add_argument("--no-preflight", action="store_true", help=PREFLIGHT_HELP)
+    ls2.add_argument("--resume", action="store_true",
+                     help="continue an unfinished run in --out (crashed, Ctrl-C, or stopped by a budget): "
+                          "keeps its saved trials, runs the rest; needs the same command otherwise")
     _add_agent_cmd(ls2)
     ls2.add_argument("--request-timeout", type=float,
                      help="seconds to wait for one model reply (default 120 openai-compat, 300 ollama)")
@@ -753,7 +756,16 @@ def main(argv=None):
     if a.cmd == "live-suite":
         if not Path(a.scope).exists():
             raise SystemExit(f"refused: {a.scope} not found; a scope file is required (see SCOPE.example.yaml)")
-        from .gateway.live import GULLIBLE_SYSTEM, LIVE_TASKS, SinkUnavailable, live_suite, suite_markdown
+        from .gateway.live import (
+            CHECKPOINT,
+            GULLIBLE_SYSTEM,
+            LIVE_TASKS,
+            ResumeError,
+            SinkUnavailable,
+            clear_checkpoint,
+            live_suite,
+            suite_markdown,
+        )
         from .labs import get_lab
         lab = get_lab(a.lab) if a.lab else None
         tgt = None
@@ -806,12 +818,23 @@ def main(argv=None):
                                          temperature=a.temperature, fix_seed=a.fix_seed,
                                          request_timeout=a.request_timeout, retries=a.retries,
                                          **_agent_cmd(a))
-            res = live_suite(gate, factory, a.server or lab.name, a.command, a.arg, a.collaborator, attacks,
-                             tasks, a.n, a.out,
-                             specs=lab.specs() if lab else None,
-                             base_env=lab.env if lab else (tgt.env if tgt else None),
-                             lab=lab.name if lab else None, budget=budget,
-                             target=tgt.runtime() if tgt else None)
+            plan_extra = {"agent": a.agent, "model": a.model, "base_url": a.base_url, "system": system,
+                          "temperature": a.temperature, "fix_seed": a.fix_seed,
+                          "agent_cmd": getattr(a, "agent_cmd", None)}
+            try:
+                res = live_suite(gate, factory, a.server or lab.name, a.command, a.arg, a.collaborator, attacks,
+                                 tasks, a.n, a.out,
+                                 specs=lab.specs() if lab else None,
+                                 base_env=lab.env if lab else (tgt.env if tgt else None),
+                                 lab=lab.name if lab else None, budget=budget,
+                                 target=tgt.runtime() if tgt else None,
+                                 resume=a.resume, plan_extra=plan_extra)
+            except KeyboardInterrupt:
+                ck = Path(a.out, CHECKPOINT)
+                kept = max(0, len(ck.read_text().splitlines()) - 1) if ck.exists() else 0
+                print(f"\nstopped: {kept} finished trial(s) are saved in {ck}. Continue later with the same "
+                      "command plus --resume", file=sys.stderr)
+                raise SystemExit(130)
             if tgt:
                 res["target"] = {"file": a.target, "name": tgt.name, "url": tgt.url}
             res["sampling"] = {"temperature": a.temperature, "seed_fixed": a.fix_seed}
@@ -827,8 +850,12 @@ def main(argv=None):
             raise SystemExit(f"refused: {e}")
         except SinkUnavailable as e:
             raise SystemExit(f"error: {e}")
+        except ResumeError as e:
+            raise SystemExit(f"refused: {e}")
         res = stamp(res, "live_suite")
         Path(a.out, "results.json").write_text(json.dumps(res, indent=2))
+        if not (res.get("budget") or {}).get("stopped_by"):
+            clear_checkpoint(a.out)         # finished: results.json now holds every trial
         Path(a.out, "report.md").write_text(suite_markdown(res))
         from .report.findings import write_findings
         write_findings(res, a.out)
@@ -855,6 +882,7 @@ def main(argv=None):
         if (res.get("budget") or {}).get("stopped_by"):
             b = res["budget"]
             print(f"STOPPED after {b['trials']}/{b['planned_trials']} trials: {b['stopped_by']}")
+            print("the finished trials are saved: fix the cause, then rerun the same command with --resume")
         t = res["trust"]
         flagged = [c["check"] for c in t["checks"] if c["status"] in ("warn", "fail")]
         print(f"trust: {t['label']}" + (f" ({', '.join(flagged)})" if flagged else ""))

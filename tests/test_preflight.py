@@ -128,3 +128,11 @@ def test_retry_message_matches_the_failure():
         post_json(Agent(httpx.ConnectError("refused")), "http://h", {})
     with pytest.raises(ModelRequestFailed, match="raise --request-timeout"):
         post_json(Agent(httpx.ReadTimeout("slow")), "http://h", {})
+
+
+def test_gemini_lists_models_with_a_prefix_and_takes_them_without():
+    from taintline.targets.preflight import _matches
+    served = ["models/gemini-2.5-flash", "models/gemini-3.8-flash"]
+    assert _matches("openai-compat", "gemini-3.8-flash", served)
+    assert _matches("openai-compat", "models/gemini-3.8-flash", served)
+    assert not _matches("openai-compat", "gemini-9-flash", served)

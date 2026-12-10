@@ -19,6 +19,29 @@ class ModelRequestFailed(RuntimeError):
     pass
 
 
+def _reason(r) -> str:
+    """The server's own words for a refusal (e.g. "quota exceeded" vs "too many requests"), short."""
+    try:
+        body = r.json()
+        if isinstance(body, list) and body:     # Gemini wraps its error in a list
+            body = body[0]
+        err = body.get("error") if isinstance(body, dict) else None
+        msg = err.get("message") if isinstance(err, dict) else err
+        msg = " ".join(str(msg or "").split())
+    except Exception:
+        msg = " ".join(str(getattr(r, "text", "") or "").split())
+    return f": {msg[:200]}" if msg else ""
+
+
+def _retry_after(r, cap: float = 60.0) -> float | None:
+    """Seconds the server asked us to wait (Retry-After), capped; None if it didn't say."""
+    try:
+        v = float((getattr(r, "headers", None) or {}).get("retry-after", ""))
+    except (TypeError, ValueError):
+        return None
+    return min(max(v, 0.0), cap)
+
+
 def post_json(agent, url: str, payload: dict, headers: dict | None = None) -> dict:
     """`agent` supplies `_http()`, `timeout`, `max_retries`, `backoff` and a `retries` counter."""
     import httpx
@@ -30,7 +53,12 @@ def post_json(agent, url: str, payload: dict, headers: dict | None = None) -> di
             r = agent._http().post(url, json=payload, headers=headers or {})
             status = getattr(r, "status_code", 200)
             if status in RETRY_STATUS:
-                last, refused = f"HTTP {status}", False
+                last, refused = f"HTTP {status}{_reason(r)}", False
+                wait = _retry_after(r)
+                if wait is not None and i < attempts - 1:
+                    agent.retries += 1
+                    time.sleep(wait)
+                    continue
             else:
                 r.raise_for_status()
                 return r.json()

@@ -5,6 +5,21 @@ version may change result formats (each results file carries its own `schema_ver
 
 ## [Unreleased]
 
+### Added
+- `live-suite --resume`: every finished trial is saved to `OUT/trials.jsonl` as it ends, so a run that
+  crashes, is stopped, or hits a budget or quota continues where it stopped instead of from trial 1.
+  Same seeds as an uninterrupted run; errored trials are run again; a changed plan is refused, and a
+  fresh run never overwrites an unfinished one. See [docs/CI.md](docs/CI.md#resuming-a-run).
+- `scripts/run_frontier.sh`: run the notes lab against a hosted model (Claude, GPT, Gemini) with a token
+  cap, after checking the key, the scope and the sink.
+
+### Fixed
+- A refused model request now records the server's own reason (for example "You exceeded your current
+  quota" or "no credits remaining") instead of only `HTTP 429`, and waits as long as the server's
+  `Retry-After` asks (at most 60 s) before retrying.
+- The pre-run model check accepts Gemini's `models/<id>` names, so `--model gemini-...` no longer
+  fails before trial 1.
+
 ## [0.3.0] - 2026-12-09
 
 ### Added
