@@ -25,6 +25,17 @@ the last error. One error already makes a run invalid, so a streak means the set
 server is down, `--base-url` has the wrong port, or the agent crashes on start. Without it, a dead
 server turns a 4-hour plan into 4 hours of identical errors. `0` turns it off.
 
+### Resuming a run
+Every finished trial is written to `OUT/trials.jsonl` (and flushed to disk) before the next one starts.
+If a run crashes, is stopped with Ctrl-C, or stops on a budget or an error streak (a daily API quota,
+say), rerun the same command with `--resume`: the saved trials are kept and only the missing ones run,
+each with the seed it would have had, so the result is the one an uninterrupted run would give. Trials
+that errored are run again rather than kept. The report says how many trials were resumed.
+
+`--resume` refuses a changed plan (different attacks, tasks, `-n`, model, agent or sampling), and a run
+without `--resume` refuses a folder that holds an unfinished run, so a typo can't throw away hours of
+trials. Once a run finishes its whole plan, `trials.jsonl` is removed: `results.json` holds every trial.
+
 ## SARIF
 `--sarif PATH` on `enumerate`, `monitor` and `live-suite`, or `taintline sarif --scan/--drift/--live --out`.
 Results anchor to `--artifact` (default `mcp-config.json`) because MCP findings live on a server's tool, not

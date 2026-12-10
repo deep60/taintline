@@ -35,6 +35,8 @@ def _served(kind: str, body: dict) -> list[str]:
 def _matches(kind: str, model: str, served: list[str]) -> bool:
     if model in served:
         return True
+    if f"models/{model}" in served:     # Gemini's OpenAI-compatible endpoint lists "models/<id>"
+        return True
     return kind == "ollama" and ":" not in model and f"{model}:latest" in served
 
 

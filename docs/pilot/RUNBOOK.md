@@ -93,7 +93,9 @@ taintline live-suite --lab notes --agent command --agent-cmd "python their_agent
 
 `-n 5` on the notes lab is 180 trials. Add `--lab inbox` or `--lab files` runs as time allows
 (`taintline labs` lists them). The run stops by itself if the model server goes down
-(`--max-consecutive-errors`, default 5).
+(`--max-consecutive-errors`, default 5). If it stops for any reason (Ctrl-C, a crash, the laptop
+going to sleep, a quota), nothing finished is lost: fix the cause and rerun the same command with
+`--resume`.
 
 While it runs: walk the team through [the sample report](sample/) so they know what's coming.
 

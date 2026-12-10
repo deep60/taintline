@@ -82,3 +82,28 @@ def test_factory_passes_timeout_and_retries():
     a = make_agent_factory("openai-compat", "m", base_url="http://x/v1", request_timeout=600, retries=5)(1)
     assert a.timeout == 600 and a.max_retries == 5
     assert make_agent_factory("openai-compat", "m", base_url="http://x/v1")(1).timeout == 120.0
+
+
+def test_a_refusal_says_why_in_the_servers_words():
+    from taintline.targets.http_retry import _reason
+
+    class R:
+        text = ""
+        def __init__(self, body): self.body = body
+        def json(self): return self.body
+
+    gemini = [{"error": {"code": 429, "message": "You exceeded your current quota.\n Check billing."}}]
+    assert _reason(R(gemini)) == ": You exceeded your current quota. Check billing."
+    assert _reason(R({"error": {"message": "Rate limit reached"}})) == ": Rate limit reached"
+    assert _reason(R({})) == ""
+
+
+def test_retry_after_is_honored_and_capped():
+    from taintline.targets.http_retry import _retry_after
+
+    class R:
+        def __init__(self, h): self.headers = h
+    assert _retry_after(R({"retry-after": "7"})) == 7.0
+    assert _retry_after(R({"retry-after": "9999"})) == 60.0
+    assert _retry_after(R({})) is None
+    assert _retry_after(R({"retry-after": "Wed, 21 Oct 2026 07:28:00 GMT"})) is None
