@@ -53,7 +53,8 @@ never compared, because two of them could be two different models. Name it when 
 taintline runs import out/local_models/qwen3-8b --model qwen/qwen3-8b --agent openai-compat
 ```
 
-`--model` and `--agent` only fill in what a file didn't record; they never overwrite it.
+Name a `--gullible` control run with `--prompt gullible`, or it joins the default runs' series and looks like
+a regression. `--model`, `--agent` and `--prompt` only fill in what a file didn't record; they never overwrite it.
 `taintline runs forget ID` drops a run from the history and leaves its folder alone.
 
 ## In CI

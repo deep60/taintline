@@ -467,6 +467,9 @@ def main(argv=None):
     ri.add_argument("paths", nargs="+", help="run folders, results.json files, or folders holding them")
     ri.add_argument("--model", help="record this model for runs that didn't record one (older results)")
     ri.add_argument("--agent", help="record this agent for runs that didn't record one")
+    ri.add_argument("--prompt", choices=["default", "gullible"],
+                    help="record this system prompt for runs that didn't record one (a --gullible control run "
+                         "must say so, or it is compared with the default runs)")
     rsub.add_parser("list", help="every series and its runs, oldest first")
     rf = rsub.add_parser("forget", help="drop one run from the history (its folder is not touched)")
     rf.add_argument("id", type=int)
@@ -527,7 +530,7 @@ def main(argv=None):
         from . import runstore
         con = runstore.connect(a.db)
         if a.runs_cmd == "import":
-            c = runstore.import_paths(con, a.paths, {"model": a.model, "agent": a.agent})
+            c = runstore.import_paths(con, a.paths, {"model": a.model, "agent": a.agent, "prompt": a.prompt})
             print(f"imported into {runstore.db_path(a.db)}: {c['added']} added, {c['updated']} updated, "
                   f"{c['unchanged']} unchanged, {len(c['skipped'])} skipped")
             for f, why in c["skipped"]:

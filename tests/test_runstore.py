@@ -259,3 +259,12 @@ def test_api_cors_only_for_the_console_origin(server):
             return r.headers.get("Access-Control-Allow-Origin")
     assert origin_header("http://localhost:3000") == "http://localhost:3000"
     assert origin_header("http://evil.example") is None
+
+
+def test_import_prompt_fills_only_an_unrecorded_prompt(tmp_path, con):
+    suite(tmp_path / "old_control", [5, 5, 5], record=False)                     # no prompt recorded
+    suite(tmp_path / "flagged", [0, 0, 0], record=False, positive_control=False)  # recorded: default
+    runstore.import_paths(con, [str(tmp_path)], {"model": "m", "prompt": "gullible"})
+    got = {r["path"].rsplit("/", 1)[1]: r["prompt"] for r in runstore.runs(con)}
+    assert got == {"old_control": "gullible", "flagged": "default"}
+    assert len(runstore.series(con)) == 2                 # the control is never compared with default runs
