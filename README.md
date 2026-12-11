@@ -45,6 +45,7 @@ but haven't been used on someone else's system or on GitHub yet.
 | The full live suite against your own MCP server (HTTP or stdio), with a canary you planted | `live-suite --target target.yaml`, [docs/TARGETS.md](docs/TARGETS.md) | a run on someone else's server |
 | Look-alike package names (typosquats, missing scopes) in MCP configs | `taintline audit` | the list of known packages is short and fixed |
 | Did a change really reduce leaks? Fisher's exact test per attack, corrected for many attacks | `taintline compare A B`, `--fail-if-worse` for CI | — |
+| Run history: leak rate per target and model over time, and whether the newest run got worse | `taintline serve out/`, `taintline runs check` for CI, [docs/RUN_HISTORY.md](docs/RUN_HISTORY.md) | one user, one machine |
 | Find MCP client configs and flag pasted secrets, plain http, unpinned packages, broad filesystem access | `taintline audit` | — |
 | Flag the lethal trifecta across the servers one client loads, with a command that proves each finding | `taintline audit` (findings carry `prove:`) | known servers only; precision on public servers not yet measured |
 | Rug-pull detection: alert when a server's tools change | `taintline monitor`, `--config` for every server in a config | — |

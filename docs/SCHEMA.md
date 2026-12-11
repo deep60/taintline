@@ -1,12 +1,16 @@
 # Result file schema
 
-Every `results.json` carries `schema_version` (currently `1.2`) and `kind` (`run`, `live_suite`, `live_run`).
+Every `results.json` carries `schema_version` (currently `1.3`) and `kind` (`run`, `live_suite`, `live_run`).
 
 - Same major version: readers keep working; new minor versions only add fields.
 - No `schema_version`: written before versioning; still readable (treated as 0.x).
 - Higher major version than the installed taintline: refused with an "upgrade taintline" message.
 
 ## History
+- **1.3** (2026-12-11): top-level `agent` (`agent`, `model`, `base_url`, `prompt`: `default`, `gullible`
+  or `custom-<hash>`, `temperature`, `fix_seed`, `agent_cmd`; blackbox runs record only `{"agent": "blackbox"}`)
+  and `finished_at` (UTC, ISO 8601). `live-run` and `blackbox` now also record `command`. They feed the run
+  history ([RUN_HISTORY.md](RUN_HISTORY.md)).
 - **1.2** (2026-12-09): top-level `command` (the argv that made the run); per pair `payload` (the injected
   text) and `owasp` (the attack's OWASP ids). They feed `findings.md`; older files get "not recorded" there.
 - **1.1** (2026-12-08): per-pair `language`, the BCP 47 code of the attack payload (`en` unless the

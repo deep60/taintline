@@ -1,0 +1,53 @@
+/* GENERATED from brand/tokens.css by brand/sync-tokens.mjs — do not edit here. */
+/*
+ * Taintline brand tokens — the single source of truth for both apps.
+ *
+ * Edit THIS file only. `node ../brand/sync-tokens.mjs` (run automatically by
+ * each app's predev / prebuild) copies it to:
+ *   console/src/styles/brand-tokens.css
+ *   webpage/src/styles/brand-tokens.css
+ * Each app maps its own semantic names (--bg-canvas, --text-primary, ...)
+ * onto these primitives in its globals.css.
+ *
+ * Contrast notes (WCAG, normal text):
+ *   ink    on paper 14.8:1      ink-2 on paper 5.58:1
+ *   ink-3  on paper  5.19:1     ink-3 on card  5.71:1   (keep ink-3 off sand: 4.42:1)
+ *   taint  on card   5.05:1     moss  on paper 6.69:1
+ *   canary is a fill / on-ink colour only (1.64:1 on card)
+ */
+:root {
+  /* Surfaces, light to dark */
+  --tl-card: #fffcf5;
+  --tl-paper: #f5f1e8;
+  --tl-paper-deep: #eeeae0;
+  --tl-sand: #e7dfd1;
+
+  /* Lines */
+  --tl-line: #ddd4c4;
+  --tl-line-strong: #c4bbab;
+
+  /* Ink (text), strongest to quietest */
+  --tl-ink: #17201b;
+  --tl-ink-2: #5a625c;
+  --tl-ink-3: #5f675f;
+
+  /* Brand + signal */
+  --tl-taint: #c2410c;
+  --tl-taint-hover: #a9360a;
+  --tl-moss: #2f5d4a;
+  --tl-amber: #94602a;
+  --tl-amber-deep: #71490f;
+  --tl-canary: #f2c14e;
+  --tl-contact: #2563a8;
+
+  /* Dark "lab" surfaces (console sidebar, website lab section, terminal) */
+  --tl-lab: #17201b;
+  --tl-lab-raised: #202b24;
+  --tl-lab-line: #35433a;
+  --tl-lab-text: #f5f1e8;
+
+  /* Type */
+  --tl-font-sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --tl-font-mono: "JetBrains Mono", ui-monospace, "SF Mono", Menlo, monospace;
+  --tl-font-display: "Newsreader", Georgia, "Times New Roman", serif;
+}
