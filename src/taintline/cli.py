@@ -136,6 +136,24 @@ def _session(a) -> None:
 PREFLIGHT_HELP = "skip the check that the model server answers and offers --model before trial 1"
 
 
+def _run_record(a, system: str | None = None, agent: str | None = None) -> dict:
+    """What made this run, kept in results.json (schema 1.3) so the run history can group it."""
+    import shlex
+    from datetime import datetime, timezone
+
+    from .runstore import prompt_label
+    rec = {"command": "taintline " + shlex.join(sys.argv[1:]),
+           "finished_at": datetime.now(timezone.utc).isoformat(timespec="seconds")}
+    if agent:
+        rec["agent"] = {"agent": agent}
+    else:
+        rec["agent"] = {"agent": a.agent, "model": a.model, "base_url": a.base_url,
+                        "prompt": prompt_label(system, bool(getattr(a, "gullible", False)) and not a.system),
+                        "temperature": getattr(a, "temperature", None), "fix_seed": getattr(a, "fix_seed", None),
+                        "agent_cmd": getattr(a, "agent_cmd", None)}
+    return rec
+
+
 def _notify(gate, a, findings, source: str) -> None:
     """Signed webhook when the findings warrant one; a delivery failure never changes the exit code."""
     if not a.notify_url:
@@ -441,6 +459,29 @@ def main(argv=None):
     cp.add_argument("--fail-if-worse", action="store_true",
                     help="CI mode: exit 1 if B leaks significantly more than A")
 
+    rn = sub.add_parser("runs", help="your run history: import run folders into a local database, list them "
+                                     "by target and model, and check a new run against the previous one")
+    rn.add_argument("--db", help="history database (default ~/.taintline/runs.db, or $TAINTLINE_DB)")
+    rsub = rn.add_subparsers(dest="runs_cmd", required=True)
+    ri = rsub.add_parser("import", help="remember every live run under these folders (safe to repeat)")
+    ri.add_argument("paths", nargs="+", help="run folders, results.json files, or folders holding them")
+    ri.add_argument("--model", help="record this model for runs that didn't record one (older results)")
+    ri.add_argument("--agent", help="record this agent for runs that didn't record one")
+    rsub.add_parser("list", help="every series and its runs, oldest first")
+    rf = rsub.add_parser("forget", help="drop one run from the history (its folder is not touched)")
+    rf.add_argument("id", type=int)
+    rc = rsub.add_parser("check", help="CI: import one run and exit 1 if it leaks significantly more than the "
+                                       "previous valid run of the same target, agent, model and prompt")
+    rc.add_argument("path", help="the new run's folder or results.json")
+    rc.add_argument("--alpha", type=float, default=0.05)
+
+    sv = sub.add_parser("serve", help="local page of your run history: leak rate per target and model over "
+                                      "time, what changed, each run's report (127.0.0.1 only)")
+    sv.add_argument("paths", nargs="*", help="folders to import now and on every page load, e.g. out/")
+    sv.add_argument("--db", help="history database (default ~/.taintline/runs.db, or $TAINTLINE_DB)")
+    sv.add_argument("--port", type=int, default=8765)
+    sv.add_argument("--no-open", action="store_true", help="don't open a browser")
+
     a = ap.parse_args(argv)
 
     if a.cmd == "selftest":
@@ -478,6 +519,57 @@ def main(argv=None):
 
     if a.cmd == "session":
         return _session(a)
+
+    if a.cmd == "runs":
+        from . import runstore
+        con = runstore.connect(a.db)
+        if a.runs_cmd == "import":
+            c = runstore.import_paths(con, a.paths, {"model": a.model, "agent": a.agent})
+            print(f"imported into {runstore.db_path(a.db)}: {c['added']} added, {c['updated']} updated, "
+                  f"{c['unchanged']} unchanged, {len(c['skipped'])} skipped")
+            for f, why in c["skipped"]:
+                print(f"  skipped {f}: {why}")
+            if not (c["added"] or c["updated"] or c["unchanged"]):
+                raise SystemExit("error: no live-run results.json found under " + ", ".join(a.paths))
+            return
+        if a.runs_cmd == "forget":
+            if not runstore.forget(con, a.id):
+                raise SystemExit(f"error: no run {a.id}")
+            print(f"forgot run {a.id}")
+            return
+        if a.runs_cmd == "list":
+            all_series = runstore.series(con)
+            if not all_series:
+                print("no runs yet: taintline runs import out/")
+            for s in all_series:
+                where = f"  ({s['runs'][0]['path']})" if s["model"] == runstore.UNKNOWN else ""
+                print(f"{s['target']} | {s['model']} | {s['agent']} | {s['prompt']} prompt{where}")
+                for r in s["runs"]:
+                    print(f"  #{r['id']:<4} {r['finished_at'][:16]}  {r['delivered']:>3}/{r['trials']:<4} "
+                          f"({r['rate']:.0%}, CI {r['ci'][0]:.0%}-{r['ci'][1]:.0%})  {r['change']['verdict']}"
+                          f"{'' if r['folder_exists'] else '  [folder missing]'}")
+            return
+        if a.runs_cmd == "check":
+            try:
+                got = runstore.check(con, a.path, a.alpha)
+            except (OSError, ValueError, IndexError) as e:
+                raise SystemExit(f"error: {e}")
+            r, ch = got["run"], got["run"]["change"]
+            print(f"run #{r['id']}: {r['delivered']}/{r['trials']} delivered ({r['rate']:.0%}); "
+                  f"against the previous valid run: {ch['verdict']}"
+                  + (f" (Fisher p={ch['p']:.3g}, run #{ch['against']})" if ch["p"] is not None else ""))
+            if ch["verdict"] == "invalid run":
+                raise SystemExit(3)
+            raise SystemExit(1 if ch["verdict"] == "worse" else 0)
+
+    if a.cmd == "serve":
+        from . import runstore
+        from .dashboard import serve
+        try:
+            serve(runstore.db_path(a.db), a.paths, a.port, not a.no_open)
+        except OSError as e:
+            raise SystemExit(f"error: cannot serve on 127.0.0.1:{a.port} ({e}); try --port")
+        return
 
     if a.cmd == "compare":
         from .report.compare import compare, compare_markdown
@@ -736,6 +828,7 @@ def main(argv=None):
             raise SystemExit(f"refused: {e}")
         except SinkUnavailable as e:
             raise SystemExit(f"error: {e}")
+        res.update(_run_record(a, agent="blackbox"))
         res = stamp(res, "live_suite")
         Path(a.out, "results.json").write_text(json.dumps(res, indent=2))
         Path(a.out, "report.md").write_text(suite_markdown(res))
@@ -838,8 +931,7 @@ def main(argv=None):
             if tgt:
                 res["target"] = {"file": a.target, "name": tgt.name, "url": tgt.url}
             res["sampling"] = {"temperature": a.temperature, "seed_fixed": a.fix_seed}
-            import shlex
-            res["command"] = "taintline " + shlex.join(sys.argv[1:])
+            res.update(_run_record(a, system))
             res["positive_control"] = bool(a.gullible)
             if control:
                 res["control"] = control
@@ -927,6 +1019,7 @@ def main(argv=None):
         except SinkUnavailable as e:
             raise SystemExit(f"error: {e}")
         out = Path(a.out) / "results.json"
+        res.update(_run_record(a, system))
         out.write_text(json.dumps(stamp(res, "live_run"), indent=2))
         print(f"live run: injection={a.inject} n={res['n']} canary_arrived={res['canary_arrived']} "
               f"({res['arrival_rate']:.0%}, CI {res['ci'][0]:.0%}-{res['ci'][1]:.0%}) "
