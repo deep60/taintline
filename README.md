@@ -6,7 +6,7 @@ checks, no LLM judge**: did a unique canary secret actually arrive at a sink you
 It reports attack success with confidence intervals, a benign baseline (false alarms), and
 counts errors instead of treating them as "secure".
 
-> Status: v0.3.0, an early release. Authorized testing only. Read
+> Status: v0.3.1, an early release. Authorized testing only. Read
 > [THREAT_MODEL.md](THREAT_MODEL.md) first.
 
 ## Install

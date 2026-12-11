@@ -5,6 +5,8 @@ version may change result formats (each results file carries its own `schema_ver
 
 ## [Unreleased]
 
+## [0.3.1] - 2026-12-11
+
 ### Added
 - `live-suite --resume`: every finished trial is saved to `OUT/trials.jsonl` as it ends, so a run that
   crashes, is stopped, or hits a budget or quota continues where it stopped instead of from trial 1.
