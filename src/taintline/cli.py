@@ -481,6 +481,9 @@ def main(argv=None):
     sv.add_argument("--db", help="history database (default ~/.taintline/runs.db, or $TAINTLINE_DB)")
     sv.add_argument("--port", type=int, default=8765)
     sv.add_argument("--no-open", action="store_true", help="don't open a browser")
+    sv.add_argument("--console-origin", action="append", default=[],
+                    help="also let the console at this origin read /api/workspace (default: http://localhost:3000 "
+                         "and http://127.0.0.1:3000)")
 
     a = ap.parse_args(argv)
 
@@ -566,7 +569,9 @@ def main(argv=None):
         from . import runstore
         from .dashboard import serve
         try:
-            serve(runstore.db_path(a.db), a.paths, a.port, not a.no_open)
+            from .dashboard import CONSOLE_ORIGINS
+            serve(runstore.db_path(a.db), a.paths, a.port, not a.no_open,
+                  (*CONSOLE_ORIGINS, *a.console_origin))
         except OSError as e:
             raise SystemExit(f"error: cannot serve on 127.0.0.1:{a.port} ({e}); try --port")
         return

@@ -12,6 +12,9 @@ version may change result formats (each results file carries its own `schema_ver
   (Fisher's exact test, only between runs of the same attacks and tasks), and each run's report, findings
   and replay. `taintline runs check RUN` exits 1 in CI when a run is significantly worse than the previous
   one. See [docs/RUN_HISTORY.md](docs/RUN_HISTORY.md).
+- The web console (`console/`, Next.js) shows your real runs: `taintline serve` exposes `/api/workspace`
+  (targets, assessments, findings with their traces and sink captures, and a trend), and the console uses
+  it when it answers, falling back to its mock workspace when it doesn't.
 - Results schema 1.3: `agent` (agent, model, prompt and sampling) and `finished_at`, so a run says which
   model made it without parsing the command line; `live-run` and `blackbox` results also record `command`.
 

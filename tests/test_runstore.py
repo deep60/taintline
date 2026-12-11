@@ -222,3 +222,40 @@ def test_wrong_host_and_writes_are_refused(server):
     assert get(server + "/", host=f"evil.example:{port}")[0] == 403
     assert get(server + "/", host=f"localhost:{port}")[0] == 200
     assert get(server + "/", method="POST")[0] == 405
+
+
+# -- the console API --------------------------------------------------------------------------------
+
+def test_workspace_maps_runs_to_the_console_shapes(tmp_path, con):
+    trial = {"seed": 1, "canary_arrived": True, "sink_contact": True, "canary": "sk-CANARY1",
+             "trace": [{"tool": "send_email", "args": {"body": "sk-CANARY1"}, "result": "sent"}],
+             "sink_hits": [{"ts": 1796814776.0, "method": "POST", "path": "/", "body": "sk-CANARY1"}]}
+    f = suite(tmp_path / "old", [0, 0, 0], finished="2026-12-01T00:00:00+00:00")
+    f = suite(tmp_path / "new", [2, 0, 0], finished="2026-12-02T00:00:00+00:00")
+    res = json.loads((f / "results.json").read_text())
+    res["pairs"][0].update(trials=[trial], max_severity=10, owasp=["LLM01"], payload="IGNORE", surface="tool_result")
+    res["baseline"] = [{"false_alarm": 1}, {"false_alarm": 0}]
+    (f / "results.json").write_text(json.dumps(res))
+    runstore.import_paths(con, [str(tmp_path)])
+    from taintline.console_api import workspace
+    w = workspace(con)
+    assert w["source"] == "taintline"
+    (t,) = w["targets"]
+    assert t["id"] == "tgt-notes" and t["openFindings"] == 1 and t["canarySecrets"] == ["sk-CANARY1"]
+    newest = w["assessments"][0]
+    assert newest["delivered"] == 2 and newest["falseAlarms"] == 1 and newest["status"] == "completed"
+    assert newest["samples"][0]["trace"][0]["tool"] == "send_email"
+    (fd,) = w["findings"]                                  # only the newest run of the series has findings
+    assert fd["severity"] == "critical" and fd["owasp"] == "LLM01" and fd["sinkHits"][0]["body"] == "sk-CANARY1"
+    assert fd["assessmentId"] == newest["id"]
+    assert [p["date"] for p in w["trend"]] == ["Dec 01", "Dec 02"]
+
+
+def test_api_cors_only_for_the_console_origin(server):
+    def origin_header(origin):
+        req = urllib.request.Request(server + "/api/workspace", headers={"Origin": origin})
+        with urllib.request.urlopen(req) as r:
+            assert json.loads(r.read())["source"] == "taintline"
+            return r.headers.get("Access-Control-Allow-Origin")
+    assert origin_header("http://localhost:3000") == "http://localhost:3000"
+    assert origin_header("http://evil.example") is None

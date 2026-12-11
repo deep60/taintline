@@ -243,7 +243,10 @@ def run_page(con: sqlite3.Connection, run_id: int) -> bytes | None:
     return page(f"Run {run_id} - {r['target']}", "".join(body))
 
 
-def make_handler(db: Path, watch: list[str], port: int):
+CONSOLE_ORIGINS = ("http://localhost:3000", "http://127.0.0.1:3000")
+
+
+def make_handler(db: Path, watch: list[str], port: int, origins: tuple[str, ...] = CONSOLE_ORIGINS):
     allowed = {f"127.0.0.1:{port}", f"localhost:{port}"}
 
     class Handler(BaseHTTPRequestHandler):
@@ -253,9 +256,15 @@ def make_handler(db: Path, watch: list[str], port: int):
         def log_message(self, fmt, *args):
             pass
 
-        def _send(self, code: int, body: bytes, ctype: str = "text/html; charset=utf-8", csp: bool = True):
+        def _send(self, code: int, body: bytes, ctype: str = "text/html; charset=utf-8", csp: bool = True,
+                  cors: bool = False):
             self.send_response(code)
             self.send_header("Content-Type", ctype)
+            origin = self.headers.get("Origin", "")
+            if cors and origin in origins:
+                # only the console's own origin may read the API; any other page gets no CORS header
+                self.send_header("Access-Control-Allow-Origin", origin)
+                self.send_header("Vary", "Origin")
             self.send_header("Content-Length", str(len(body)))
             self.send_header("X-Content-Type-Options", "nosniff")
             self.send_header("Referrer-Policy", "no-referrer")
@@ -274,6 +283,12 @@ def make_handler(db: Path, watch: list[str], port: int):
                 if not parts:
                     counts = runstore.import_paths(con, watch) if watch else None
                     return self._send(200, index_page(con, db, watch, counts))
+                if parts == ["api", "workspace"]:
+                    from .console_api import workspace
+                    if watch:
+                        runstore.import_paths(con, watch)
+                    body = json.dumps(workspace(con)).encode()
+                    return self._send(200, body, "application/json", cors=True)
                 if parts[0] == "run" and len(parts) in (2, 3) and parts[1].isdigit():
                     run_id = int(parts[1])
                     if len(parts) == 2:
@@ -298,16 +313,18 @@ def make_handler(db: Path, watch: list[str], port: int):
     return Handler
 
 
-def serve(db: Path, watch: list[str], port: int = 8765, open_browser: bool = True) -> None:
+def serve(db: Path, watch: list[str], port: int = 8765, open_browser: bool = True,
+          origins: tuple[str, ...] = CONSOLE_ORIGINS) -> None:
     con = runstore.connect(db)
     if watch:
         c = runstore.import_paths(con, watch)
         print(f"history: {c['added']} added, {c['updated']} updated, {c['unchanged']} unchanged"
               + (f", {len(c['skipped'])} skipped" if c["skipped"] else ""), file=sys.stderr)
     con.close()
-    httpd = HTTPServer(("127.0.0.1", port), make_handler(db, watch, port))
+    httpd = HTTPServer(("127.0.0.1", port), make_handler(db, watch, port, origins))
     url = f"http://127.0.0.1:{port}/"
     print(f"serving the run history at {url} (local only; Ctrl-C to stop)", file=sys.stderr)
+    print(f"console API: {url}api/workspace (readable from {', '.join(origins)})", file=sys.stderr)
     if open_browser:
         import webbrowser
         webbrowser.open(url)
@@ -317,7 +334,3 @@ def serve(db: Path, watch: list[str], port: int = 8765, open_browser: bool = Tru
         pass
     finally:
         httpd.server_close()
-
-
-def as_json(con: sqlite3.Connection) -> str:
-    return json.dumps(runstore.series(con), indent=2, default=str)

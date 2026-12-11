@@ -1,0 +1,168 @@
+@import "tailwindcss";
+@import "../styles/brand-tokens.css";
+
+/* Semantic names for the console, mapped onto brand/tokens.css primitives. */
+:root {
+  --bg-canvas: var(--tl-paper);
+  --bg-chrome: var(--tl-paper-deep);
+  --bg-surface: var(--tl-card);
+  --bg-elevated: var(--tl-sand);
+  --border-subtle: var(--tl-line);
+  --border-strong: var(--tl-line-strong);
+  --text-primary: var(--tl-ink);
+  --text-secondary: var(--tl-ink-2);
+  --text-muted: var(--tl-ink-3);
+  --accent-chalk: var(--tl-card);
+  --accent-steel: var(--tl-moss);
+  --accent-steel-soft: var(--tl-moss);
+  --signal-critical: var(--tl-taint);
+  --signal-critical-soft: var(--tl-taint-hover);
+  --signal-warning: var(--tl-amber);
+  --signal-warning-soft: var(--tl-amber-deep);
+  --signal-clean: var(--tl-moss);
+  --signal-clean-soft: var(--tl-moss);
+  --signal-canary: var(--tl-canary);
+}
+
+@theme inline {
+  --color-canvas: var(--bg-canvas);
+  --color-background: var(--bg-canvas);
+  --color-chrome: var(--bg-chrome);
+  --color-surface: var(--bg-surface);
+  --color-elevated: var(--bg-elevated);
+  --color-subtle: var(--border-subtle);
+  --color-strong: var(--border-strong);
+  --color-border-subtle: var(--border-subtle);
+  --color-border-strong: var(--border-strong);
+  --color-primary: var(--text-primary);
+  --color-foreground: var(--text-primary);
+  --color-secondary: var(--text-secondary);
+  --color-muted: var(--text-muted);
+  --color-chalk: var(--accent-chalk);
+  --color-steel: var(--accent-steel);
+  --color-steel-soft: var(--accent-steel-soft);
+  --color-critical: var(--signal-critical);
+  --color-critical-soft: var(--signal-critical-soft);
+  --color-warning: var(--signal-warning);
+  --color-warning-soft: var(--signal-warning-soft);
+  --color-clean: var(--signal-clean);
+  --color-clean-soft: var(--signal-clean-soft);
+  --color-canary: var(--signal-canary);
+  --font-sans: var(--tl-font-sans);
+  --font-mono: var(--tl-font-mono);
+  --font-display: var(--tl-font-display);
+}
+
+html {
+  color-scheme: light;
+  scroll-behavior: smooth;
+}
+
+body {
+  background-color: var(--bg-canvas);
+  color: var(--text-primary);
+  font-family: var(--tl-font-sans);
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+h1,
+h2,
+h3 {
+  font-family: var(--font-display);
+  font-weight: 500;
+}
+
+.sidebar-shell {
+  --bg-canvas: var(--tl-lab);
+  --bg-chrome: var(--tl-lab);
+  --bg-surface: var(--tl-lab-raised);
+  --bg-elevated: #2a382f;
+  --border-subtle: var(--tl-lab-line);
+  --border-strong: #526057;
+  --text-primary: var(--tl-lab-text);
+  --text-secondary: #d3d9d3;
+  --text-muted: #aab3ab;
+  --accent-chalk: #f5f1e8;
+  --accent-steel: #a4c7ad;
+  --accent-steel-soft: #b7d3bd;
+  --signal-critical-soft: #f18b65;
+  --signal-warning-soft: #f2c14e;
+  --signal-clean-soft: #8fc6a0;
+}
+
+.sidebar-shell {
+  background: var(--bg-chrome);
+  color: var(--text-secondary);
+}
+
+/* Keep compact telemetry legible across dense tables and navigation. */
+[class~="text-[10px]"],
+[class~="text-[11px]"] {
+  font-size: 0.75rem;
+  line-height: 1.35;
+}
+
+::selection {
+  background: rgb(47 93 74 / 22%);
+  color: var(--text-primary);
+}
+
+:focus-visible {
+  outline: 2px solid var(--accent-steel);
+  outline-offset: 2px;
+}
+
+.sidebar-nav-link {
+  min-height: 40px;
+}
+
+.sidebar-nav-link[aria-current="page"] {
+  box-shadow: inset 3px 0 0 var(--signal-critical);
+}
+
+.console-card {
+  transition: border-color 160ms ease, box-shadow 160ms ease, transform 160ms ease;
+}
+
+.console-card:hover {
+  border-color: var(--border-strong);
+  box-shadow: 0 8px 24px rgb(23 32 27 / 7%);
+  transform: translateY(-1px);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .console-card,
+  .console-card:hover {
+    transform: none;
+    transition: none;
+  }
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: var(--bg-canvas);
+}
+
+::-webkit-scrollbar-thumb {
+  background: var(--border-subtle);
+  border-radius: 3px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: var(--border-strong);
+}
+
+/* Muted ink is 4.42:1 on sand (fails AA), so inside sand surfaces such as
+   selected cards, badges and the active nav item it steps up to secondary ink. */
+.bg-elevated .text-muted {
+  color: var(--text-secondary);
+}

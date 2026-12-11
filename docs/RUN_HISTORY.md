@@ -12,6 +12,21 @@ taintline runs list                 # the same history in the terminal
 
 The database is `~/.taintline/runs.db` (or `$TAINTLINE_DB`, or `--db PATH`). Delete it to start over.
 
+## The console
+
+The web console in [`console/`](../console/README.md) uses the same history. With `taintline serve` running,
+it reads `/api/workspace` and shows your real targets, runs, findings (with the trace and the sink capture
+that prove each leak) and the leak-rate trend; without it, it shows a mock workspace.
+
+```bash
+taintline serve out/ --no-open               # terminal 1: the API
+cd console && npm install && npm run dev     # terminal 2: http://localhost:3000
+```
+
+Findings are the attack/task pairs that leaked in the newest run of each series, so a leak a later run no
+longer shows isn't listed as open. The overview's leak rate pools valid runs only and leaves out gullible
+positive controls.
+
 ## Series
 
 A **series** is the runs that measure the same thing: the same lab or server, the same agent, the same
@@ -57,4 +72,6 @@ nothing got worse, 1 when the leak rate rose significantly, and 3 when the new r
 `taintline serve` binds 127.0.0.1 only and answers GET only. It refuses requests whose Host header is
 not its own (so a web page can't reach it through DNS rebinding), escapes all run data (attack
 payloads are attacker text), and serves only a run's own `report.md`, `findings.md`, `replay.html` and
-`results.json`.
+`results.json`. `/api/workspace` is readable by the console's origin only (`http://localhost:3000` and
+`http://127.0.0.1:3000` by default; add others with `--console-origin`); any other page gets no CORS
+header, so a site you visit can't read your runs.
