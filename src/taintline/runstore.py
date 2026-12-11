@@ -117,10 +117,11 @@ def summarize(res: dict, path: Path, overrides: dict | None = None) -> dict:
     if kind not in ("live_suite", "live_run", "blackbox"):
         raise ValueError(f"not a live run (kind {res.get('kind')!r}); simulated runs are not tracked")
     info = {**_from_command(res.get("command")), **{k: v for k, v in (res.get("agent") or {}).items() if v}}
-    if "prompt" not in info:
-        info["prompt"] = "gullible" if res.get("positive_control") else "default"
-    # --model/--agent at import fill in what an older file didn't record; they never overwrite a record
+    if "prompt" not in info and "positive_control" in res:
+        info["prompt"] = "gullible" if res["positive_control"] else "default"
+    # --model/--agent/--prompt at import fill in what an older file didn't record; they never overwrite a record
     info.update({k: v for k, v in (overrides or {}).items() if v and not info.get(k)})
+    info.setdefault("prompt", "default")
     if kind == "blackbox":
         # the endpoint is the whole target: its model is whatever it runs, so its runs form one series
         info.setdefault("agent", "blackbox")

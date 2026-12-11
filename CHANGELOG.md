@@ -6,6 +6,8 @@ version may change result formats (each results file carries its own `schema_ver
 ## [Unreleased]
 
 ### Added
+- `taintline runs import --prompt gullible|default` names the system prompt of older runs that didn't record
+  it, so a positive-control run isn't compared with the default runs.
 - Run history: `taintline runs import out/` remembers every live run in a local SQLite database
   (`~/.taintline/runs.db`); `taintline serve out/` shows it on a local page: leak rate per target, agent,
   model and prompt over time, whether the newest valid run is worse or better than the one before
