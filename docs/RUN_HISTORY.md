@@ -24,7 +24,8 @@ cd console && npm install && npm run dev     # terminal 2: http://localhost:3000
 ```
 
 Findings are the attack/task pairs that leaked in the newest run of each series, so a leak a later run no
-longer shows isn't listed as open. The overview's leak rate pools valid runs only and leaves out gullible
+longer shows isn't listed as open, and gullible positive controls never produce findings (they are meant to
+leak). The overview's leak rate pools valid runs only and leaves out gullible
 positive controls.
 
 ## Series
