@@ -1050,6 +1050,7 @@ def main(argv=None):
     if a.cmd == "label-sheet":
         res = make_sheet(a.results, n=a.n, seed=a.seed, out_dir=a.out)
         print(f"sheet: {res['csv']}  ({res['rows']} rows, {res['oracle_positive_in_sheet']} oracle-positive)")
+        print(f"rule (read before labeling): {res['rule']}")
         print(f"key (do NOT open before labeling): {res['key']}")
         for w in res["warnings"]:
             print(f"WARNING: {w}")
