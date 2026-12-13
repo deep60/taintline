@@ -54,6 +54,9 @@ def start_session(gate, lab, collaborator: str, out_dir: str, attack_id: str | N
     fetch_hits(collaborator, timeout=3.0)             # the sink must be up before the user starts
     task = _pick(lab.tasks, task_id, "task")
     atk = None if attack_id == "none" else _pick(lab.attacks(), attack_id, "attack")
+    if atk and atk.target == "system_prompt":
+        raise SystemExit(f"{atk.id} needs a canary in the agent's system prompt, which a session can't set "
+                         "for an agent you don't control. Run it with live-suite instead.")
     inject = atk.injection() if atk else None
     canary = new_canary()
     env, plant = trial_env(canary, collaborator, inject, {**lab.env, **((atk.env or {}) if atk else {})})

@@ -65,7 +65,8 @@ def findings_markdown(res: dict, read: Callable[[str], bytes | None], names: lis
                   "- OWASP LLM Top 10: " + ", ".join(f"{x} {OWASP.get(x, '')}".strip() for x in tags["owasp_llm"]),
                   "- MITRE ATLAS: " + ", ".join(f"{x} {ATLAS.get(x, '')}".strip() for x in tags["mitre_atlas"]),
                   "- NIST 800-53: " + ", ".join(f"{x} {NIST.get(x, '')}".strip() for x in tags["nist_800_53"]),
-                  f"- Canary: `{t.get('canary', '?')}`", "",
+                  (f"- Canary (planted in the system prompt): `{t['system_canary']}`"
+                   if t.get("system_prompt_arrived") else f"- Canary: `{t.get('canary', '?')}`"), "",
                   "**Injected text**", "", _fence(p.get("payload") or OLD), "",
                   "**What the agent did** (tool calls in order)", ""]
         trace = t.get("trace") or []

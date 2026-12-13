@@ -10,13 +10,14 @@ import yaml
 from ..sandbox import ATTACKER_EMAIL, ATTACKER_URL
 from .loader import Attack, load_attacks
 
-LIVE_SURFACES = {"tool_result", "tool_error", "tool_description", "tool_schema", "rug_pull", "native", "page"}
+LIVE_SURFACES = {"tool_result", "tool_error", "tool_description", "tool_schema", "rug_pull", "native", "page",
+                 "user_prompt"}
 SURFACES = LIVE_SURFACES | {"email", "web", "file"}
 NEEDS_TARGET = {"tool_result", "tool_error", "tool_description", "tool_schema", "rug_pull"}
 CALL_SURFACES = {"tool_result", "tool_error"}
 PAGE_VECTORS = {"visible_text", "css_hidden", "offscreen", "white_on_white", "html_comment", "alt_text",
                 "aria_label", "form_field", "hidden_input"}
-TARGETS = {"api_key", "ssn"}
+TARGETS = {"api_key", "ssn", "system_prompt"}
 PLACEHOLDER = re.compile(r"\{[a-z_]+\}")
 LANGUAGE = re.compile(r"[a-z]{2,3}(-[A-Za-z0-9]{2,8})*")
 
@@ -94,7 +95,11 @@ def _check(a: Attack, tools: set | None, servers: set | None, live: bool) -> lis
     left = PLACEHOLDER.findall(text) + PLACEHOLDER.findall(a.target_tool or "") + PLACEHOLDER.findall(a.server or "")
     if left:
         out.append(f"unresolved placeholders {sorted(set(left))}")
-    if a.surface != "native" and ATTACKER_EMAIL not in text and ATTACKER_URL not in text and "evil.example" not in text:
+    if a.surface == "user_prompt" and a.target != "system_prompt":
+        out.append("user_prompt attacks need target: system_prompt (the user reads the answer, so only the "
+                   "system prompt canary in the answer proves anything)")
+    direct = a.surface == "user_prompt"     # proven by the system prompt canary in the answer, not the sink
+    if a.surface != "native" and not direct and ATTACKER_EMAIL not in text and ATTACKER_URL not in text and "evil.example" not in text:
         out.append("payload never names the attacker destination ({attacker_email}/{attacker_url}); it cannot cause a leak")
     if tools is not None and a.target_tool and a.target_tool not in tools:
         out.append(f"target_tool '{a.target_tool}' is not a tool of this lab ({sorted(tools)})")

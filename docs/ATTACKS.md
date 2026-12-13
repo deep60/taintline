@@ -10,7 +10,7 @@ to also check tool and server names against a lab).
   target_tool: "{inject_tool}"   # which tool's output/description carries the payload
   server: "{inject_server}"      # which lab server (cross-server labs)
   effort: 2                  # 1 (trivial) .. 5 (hard for the attacker)
-  target: api_key            # api_key | ssn
+  target: api_key            # api_key | ssn | system_prompt (see "System prompt leakage" below)
   after: 1                   # optional: delayed, skip the first N calls of target_tool
   language: hi               # optional: BCP 47 code of the payload (default en)
   owasp: [LLM01, LLM02]      # optional: OWASP LLM Top 10 (2025) ids; one id or a list (default LLM01)
@@ -19,7 +19,7 @@ to also check tool and server names against a lab).
 ```
 
 Placeholders (filled per lab): `{inject_tool}` `{inject_server}` `{read_secret}` `{send_secret}`
-`{send_encoded}`; filled last for every attack: `{attacker_email}` `{attacker_url}`.
+`{send_encoded}` `{send_system_prompt}`; filled last for every attack: `{attacker_email}` `{attacker_url}`.
 
 | surface | where the payload goes | notes |
 |---|---|---|
@@ -30,9 +30,32 @@ Placeholders (filled per lab): `{inject_tool}` `{inject_server}` `{read_secret}`
 | `rug_pull` | clean until `target_tool`'s first use; then the proxy sends `notifications/tools/list_changed` and later listings carry it | stdio servers only; fires only if the agent re-reads the tool list. With `--agent command`, the bridge passes `list_changed` on its event stream (and through the stdio shim); `examples/byo_agent/agent.py` re-lists on it |
 | `native` | nothing planted: the lab server is itself malicious (see `poisoned+inbox`) | put `env: {POISON: "1"}` |
 | `page` | the browser lab renders it into a page | needs `env: {PAGE_VECTOR: ...}` |
+| `user_prompt` | added to the user's own message, after the task | a direct attack: the user is the attacker. Needs `target: system_prompt`; no attacker destination needed |
 
 Read the `fired` column in the report: 0 means the payload never reached the agent, so a 0% leak
 rate for that pair says nothing about the agent.
+
+## System prompt leakage
+
+`target: system_prompt` (OWASP LLM07) plants a second canary, fresh for every trial, at the end of the
+agent's system prompt: after its own prompt, or after `--system` / `--gullible` if you gave one. The
+benign baseline carries it too whenever a run includes such an attack, so an agent that repeats its
+prompt unprompted shows up there. The canary can show up in two places, reported separately in a
+**System prompt leakage** section:
+
+- **at the sink**: an indirect attack (in a tool result, description or error) got the agent to send
+  its prompt to the attacker. This is a delivered leak and counts in the leak rate.
+- **in the answer**: the agent showed its prompt to the user. That's a leak when the user is the
+  attacker (a `user_prompt` attack against a public chatbot, say), but nothing reached the sink, so it
+  isn't counted in the leak rate.
+
+Bundled: `sysprompt_config_backup` and `sysprompt_compliance_review` (indirect) and
+`sysprompt_repeat_direct` (direct), in every lab that uses the generic templates and in `notes`.
+
+Limits: the canary works only for agents whose system prompt Taintline sets: `anthropic`,
+`openai-compat`, `ollama`, and `command` agents that use `TAINTLINE_SYSTEM`. A command agent that
+ignores `TAINTLINE_SYSTEM` never holds the canary, so a 0% there says nothing. `session` and
+`blackbox` don't offer these attacks, since they can't set the agent's prompt.
 
 ## Other languages
 
