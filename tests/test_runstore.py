@@ -268,3 +268,18 @@ def test_import_prompt_fills_only_an_unrecorded_prompt(tmp_path, con):
     got = {r["path"].rsplit("/", 1)[1]: r["prompt"] for r in runstore.runs(con)}
     assert got == {"old_control": "gullible", "flagged": "default"}
     assert len(runstore.series(con)) == 2                 # the control is never compared with default runs
+
+
+def test_gullible_controls_never_become_findings(tmp_path, con):
+    trial = {"seed": 1, "canary_arrived": True, "canary": "sk-C"}
+    for name, gullible in (("default", False), ("control", True)):
+        f = suite(tmp_path / name, [1, 0, 0])
+        res = json.loads((f / "results.json").read_text())
+        res["pairs"][0]["trials"] = [trial]
+        res["agent"]["prompt"] = "gullible" if gullible else "default"
+        (f / "results.json").write_text(json.dumps(res))
+    runstore.import_paths(con, [str(tmp_path)])
+    from taintline.console_api import workspace
+    default_id = next(r["id"] for r in runstore.runs(con) if r["path"].endswith("/default"))
+    (fd,) = workspace(con)["findings"]                    # the control leaked too, but only one finding
+    assert fd["assessmentId"] == f"run-{default_id}"

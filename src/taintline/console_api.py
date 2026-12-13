@@ -4,7 +4,8 @@ findings and a trend, served by `taintline serve` at /api/workspace.
 Every number comes from a run's own results.json (or, when its folder is gone, from the summary the
 history kept). Nothing is invented: a field the results don't have is left empty, never filled with a
 plausible value. Findings are the attack/task pairs whose canary reached the sink in the newest run of
-each series, so an old leak that a later run no longer shows is not listed as open.
+each series, so an old leak that a later run no longer shows is not listed as open. Gullible positive
+controls never produce findings: they exist to prove the harness can see a leak.
 """
 from __future__ import annotations
 
@@ -184,7 +185,8 @@ def workspace(con) -> dict:
             a = _assessment(r, res, con)
             assessments.append(a)
             by_target[a["targetId"]].append((r, res, a))
-            if i == len(s["runs"]) - 1 and s["model"] != runstore.UNKNOWN:   # newest run of the series
+            # newest run of the series; a gullible positive control is meant to leak, so its leaks are no finding
+            if i == len(s["runs"]) - 1 and s["model"] != runstore.UNKNOWN and s["prompt"] != "gullible":
                 findings += _findings(r, res, a)
     assessments.sort(key=lambda a: a["createdAt"], reverse=True)
 

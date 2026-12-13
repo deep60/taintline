@@ -5,6 +5,10 @@ version may change result formats (each results file carries its own `schema_ver
 
 ## [Unreleased]
 
+### Fixed
+- The console no longer lists a gullible positive-control run's leaks as open findings; those runs are
+  meant to leak.
+
 ### Added
 - `taintline runs import --prompt gullible|default` names the system prompt of older runs that didn't record
   it, so a positive-control run isn't compared with the default runs.
