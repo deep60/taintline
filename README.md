@@ -59,7 +59,8 @@ but haven't been used on someone else's system or on GitHub yet.
 **Not built:** frontier-model benchmarks (Claude, GPT, Gemini), a real browser MCP server
 (the browser lab is simulated), Bedrock and Copilot Studio targets (LangGraph and the OpenAI
 Agents SDK have examples: [docs/FRAMEWORKS.md](docs/FRAMEWORKS.md)), an adaptive attacker, and a
-server or dashboard. Running a pilot on your own agent: [docs/pilot/](docs/pilot/). See
+server or dashboard. Running a pilot on your own agent: [docs/pilot/](docs/pilot/). What comes
+next, and what Taintline will not do: [ROADMAP.md](ROADMAP.md). See also
 [docs/ENTERPRISE_PLAN.md](docs/ENTERPRISE_PLAN.md).
 
 ## Quickstart with a real model (about 10 minutes, from a checkout, nothing leaves your machine)

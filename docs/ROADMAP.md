@@ -1,5 +1,8 @@
 # Roadmap: from today's prototype to the pitch
 
+> History: these are the milestones that built the first release (written from 2026-10-30). The plan
+> from v0.3 on is in [ROADMAP.md](../ROADMAP.md).
+
 Pitch: *red team for AI agents and their tool integrations (MCP servers, browser agents,
 copilots) with prompt injection, tool poisoning and data-leak chains, scored by exposure.*
 
@@ -31,6 +34,10 @@ Why first: every later number depends on it.
    leak rate), with the report writer producing `report.md` for live runs.
 
 **Exit:** G0 passes with documented precision/recall; live report with score and CIs for 2 models.
+
+*Status (2026-12-12):* items 1, 2, 3 and 5 are done. Item 4 (n=30 reruns on llama3.1 and gpt-oss:20b) was
+not done as written and is replaced: the trust verdict, Wilson intervals and `--target-width` now say
+whether any run had enough trials, on whichever model it used.
 
 ## M2. Real attack coverage on the live path (1-2 weeks)
 1. **Plug the attack library into live runs.** Map each chain's `surface` to an MCP injection
@@ -66,6 +73,13 @@ Not done yet (do not claim these):
 - Coverage table in the report (which surface x chain x server combinations ran) and the "40+ pairs at n>=10" run.
 - Tasks are still hand-written keyword checks; the encoded-leak rule has not been through G0 labeling.
 - The label sheet and `gate0` assume the notes lab; check them once on a cross-server result.
+
+### M2 status update (2026-12-12)
+Done since: shadowed tool names (lab `shadow+inbox`), the coverage table in every live-suite report, and
+the label sheet on every lab: it marks outbound calls `[OUTBOUND]` with the oracle's own rule and ships its
+rule (v3) as `LABEL_RULE.txt`; a literal reader of the rule agrees with the oracle on all 8 labs
+(scripted agents). Still open, and each needs a real model: the "40+ pairs at n>=10" run, and human G0
+labels on a cross-server or browser run and on encoded leaks. Tasks are still keyword checks.
 
 ## M3. Real third-party MCP servers (1 week)
 1. **Streamable HTTP** client and proxy (stdio is done). Read the current spec text first; support the
