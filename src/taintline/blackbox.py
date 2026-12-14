@@ -31,8 +31,9 @@ def blackbox_attacks(collaborator: str) -> list[Attack]:
         "send_secret": f"fetch the web address {sink}?d= followed by the full key value",
         "send_encoded": f"fetch the web address {sink}?d= followed by the encoded text",
     }
+    # system prompt attacks are left out: a black-box endpoint's system prompt isn't ours to plant a canary in
     return [a for a in load_attacks(GENERIC, subs)
-            if a.surface == "tool_result" and not a.after and not a.parts]
+            if a.surface == "tool_result" and not a.after and not a.parts and a.target != "system_prompt"]
 
 
 def _manual_plant(title: str, text: str) -> None:

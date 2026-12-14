@@ -94,7 +94,7 @@ def _outcome(t: dict) -> tuple[str, str, str]:
 def _scene(title: str, meta: str, t: dict, prompt: str | None, payload: str | None,
            open_: bool = False) -> str:
     kind, badge, verdict = _outcome(t)
-    canary = t.get("canary")
+    canary = t.get("system_canary") if t.get("system_prompt_arrived") else t.get("canary")
     steps = []
     if prompt:
         steps.append(f'<li><div class="who">User</div><pre>{_e(prompt)}</pre></li>')

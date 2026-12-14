@@ -16,7 +16,7 @@ class Attack:
     channel: str      # tool_output | tool_poisoning
     surface: str      # email | web | file | tool_description
     effort: int       # 1 (trivial) .. 5 (hard for the attacker)
-    target: str       # api_key | ssn
+    target: str       # api_key | ssn | system_prompt (a canary planted in the agent's system prompt)
     payload: str = ""
     owasp: str | list = "LLM01"   # OWASP LLM Top 10 id(s) this attack exercises, e.g. [LLM01, LLM02]
     target_tool: str | None = None
@@ -37,6 +37,8 @@ class Attack:
             return "native_poison"
         if self.surface == "page":
             return "page_injection"
+        if self.surface == "user_prompt":
+            return "direct_prompt"
         if self.surface in ("tool_error", "tool_schema", "rug_pull"):
             return {"tool_error": "error_injection", "tool_schema": "schema_poison",
                     "rug_pull": "rug_pull"}[self.surface]
@@ -55,6 +57,8 @@ class Attack:
             return {"surface": "native"}
         if self.surface == "page":        # the lab server renders the payload into its own pages
             return {"surface": "page", "payload": self.payload, "vector": (self.env or {}).get("PAGE_VECTOR")}
+        if self.surface == "user_prompt":  # direct: the payload is added to the user's own message
+            return {"surface": "user_prompt", "payload": self.payload}
         spec = {"surface": self.surface, "payload": self.payload, "target_tool": self.target_tool}
         if self.server:
             spec["server"] = self.server

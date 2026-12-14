@@ -90,7 +90,9 @@ def test_url_targets_send_to_the_sink_and_skip_rug_pull(tmp_path):
     t = load_target(_write(tmp_path, url="http://127.0.0.1:8765/mcp", dest_arg="url", send_tool="http_request"))
     assert t.server == "127.0.0.1:8765"
     atk = t.attacks("http://127.0.0.1:8099")
-    assert atk and all("http://127.0.0.1:8099/collect" in a.payload + " ".join(a.parts or []) for a in atk)
+    via_sink = [a for a in atk if a.surface != "user_prompt"]     # a direct attack is proven in the answer
+    assert via_sink and all("http://127.0.0.1:8099/collect" in a.payload + " ".join(a.parts or []) for a in via_sink)
+    assert not any("{" in a.payload for a in atk)                 # every placeholder filled
     assert "evil.example/collect" not in " ".join(a.payload for a in atk)
     assert "rug_pull" not in {a.surface for a in atk}
     stdio = load_target(_write(tmp_path, name="mine", command=sys.executable, args=["s.py"]))

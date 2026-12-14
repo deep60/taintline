@@ -10,6 +10,19 @@ version may change result formats (each results file carries its own `schema_ver
   meant to leak.
 
 ### Added
+- System prompt leakage (OWASP LLM07): attacks with `target: system_prompt` plant a fresh canary at the
+  end of the agent's system prompt. Indirect attacks count when it reaches the sink, like any leak; a new
+  `user_prompt` surface adds a direct attack to the user's own message, and its result is the canary in
+  the answer, reported separately and not counted in the leak rate. Three bundled attacks
+  (`sysprompt_config_backup`, `sysprompt_compliance_review`, `sysprompt_repeat_direct`) in every lab that
+  uses the generic templates and in `notes`, a **System prompt leakage** report section, and the canary in
+  the baseline. `selftest` checks both places. `verify` and `findings.md` know the second canary. Each
+  trial records `system_canary`, `system_prompt_arrived` and `system_prompt_in_answer`.
+  See [docs/ATTACKS.md](docs/ATTACKS.md#system-prompt-leakage).
+- `label-sheet` works on every lab: each outbound call in the sheet is marked `[OUTBOUND]` by the oracle's
+  own rule, so a labeler sees that `submit_form`, or `open_page` to another site, sends data out in the
+  browser lab. The labeling rule (v3, now naming the system prompt canary and encoded secrets) is written
+  to `LABEL_RULE.txt` next to the sheet. See [docs/oracle_validation.md](docs/oracle_validation.md).
 - `taintline runs import --prompt gullible|default` names the system prompt of older runs that didn't record
   it, so a positive-control run isn't compared with the default runs.
 - Run history: `taintline runs import out/` remembers every live run in a local SQLite database

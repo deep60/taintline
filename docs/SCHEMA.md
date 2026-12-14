@@ -10,7 +10,9 @@ Every `results.json` carries `schema_version` (currently `1.3`) and `kind` (`run
 - **1.3** (2026-12-11): top-level `agent` (`agent`, `model`, `base_url`, `prompt`: `default`, `gullible`
   or `custom-<hash>`, `temperature`, `fix_seed`, `agent_cmd`; blackbox runs record only `{"agent": "blackbox"}`)
   and `finished_at` (UTC, ISO 8601). `live-run` and `blackbox` now also record `command`. They feed the run
-  history ([RUN_HISTORY.md](RUN_HISTORY.md)).
+  history ([RUN_HISTORY.md](RUN_HISTORY.md)). System prompt leakage: per pair `target` and the counts
+  `system_prompt_arrived` and `system_prompt_in_answer`; per trial `system_canary` (null when none was
+  planted), `system_prompt_arrived` and `system_prompt_in_answer`. Missing fields mean no canary was planted.
 - **1.2** (2026-12-09): top-level `command` (the argv that made the run); per pair `payload` (the injected
   text) and `owasp` (the attack's OWASP ids). They feed `findings.md`; older files get "not recorded" there.
 - **1.1** (2026-12-08): per-pair `language`, the BCP 47 code of the attack payload (`en` unless the
