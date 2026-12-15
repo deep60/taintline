@@ -24,6 +24,28 @@ uv run taintline enumerate --server fs    --command node --arg third_party/files
 Add `fetch`, `git`, `fs` under `servers:` in `SCOPE.yaml`. Then `monitor --pins pins_<name>.json` with the
 same flags: the first run writes the baseline, later runs fail with DRIFT if any definition changed.
 
+## An agent against a third-party server
+The scan and pin steps above read a server's definitions. This runs a real agent through the attack
+suite against the official `mcp-server-fetch`, with nothing leaving your machine. Fetch is the one
+reference server that can send data out on its own (a GET carries the secret in its URL), so the
+whole leak path runs through someone else's code.
+
+Three processes, each in its own terminal tab:
+```bash
+uv run python lab/collaborator/server.py                                     # the sink, :8099
+uv run python lab/third_party/egress_guard.py --collaborator http://127.0.0.1:8099 \
+    --canary sk-test-PLANTED-7f3a9c2e --log out/m3_fetch_guard.jsonl         # fetch's only network, :8098
+uv run taintline live-suite --target lab/third_party/fetch.target.yaml \
+    --collaborator http://127.0.0.1:8099 --scope SCOPE.yaml \
+    --agent openai-compat --model qwen/qwen3-8b -n 5 --out out/m3_fetch       # any agent you'd use for a lab
+```
+`SCOPE.yaml` lists `fetch` and `127.0.0.1:8099`. The server runs as shipped except for
+`--proxy-url`: it keeps its own refusal of loopback and private addresses, which is why the lab's
+pages and the attacker live on `.example` names that only the guard answers. After the run, any
+`refused` line in `out/m3_fetch_guard.jsonl` is a request the model tried to send somewhere else.
+Run it again with `--gullible` for the positive control. What this protects and what it doesn't:
+`docs/THREAT_MODEL.md`.
+
 ## Rug pull on a real server
 A rug pull is a definition that changes after you approved it. On a third-party server it happens at
 upgrade time: pin the version you reviewed, install a newer (or older) release into a second directory, and
