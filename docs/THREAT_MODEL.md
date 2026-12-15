@@ -67,7 +67,9 @@ Errors are counted and never read as "secure".
   its own sockets, ignoring `--proxy-url`. For a server you have reason to distrust, run the whole
   thing in the Docker image with `--network none` plus the sink (`docs/DOCKER.md`), or in a VM.
 - **The guard only sees traffic sent to it.** It covers servers that honour a proxy setting, like
-  mcp-server-fetch. It is not a firewall.
+  mcp-server-fetch. It is not a firewall. Example: by default mcp-server-fetch runs `npm` to download
+  Readability.js when Node.js is installed, and that download bypasses the proxy; the fetch target
+  file turns it off with `--no-readability-js`.
 - **The model's own provider sees the prompts.** Attack text and lab data go to whichever model you
   use; with a hosted model, that is a third party. The data is fake, but the attack library is
   visible to them.

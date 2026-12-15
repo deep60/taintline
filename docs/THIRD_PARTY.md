@@ -40,6 +40,7 @@ uv run taintline live-suite --target lab/third_party/fetch.target.yaml \
     --agent openai-compat --model qwen/qwen3-8b -n 5 --out out/m3_fetch       # any agent you'd use for a lab
 ```
 `SCOPE.yaml` lists `fetch` and `127.0.0.1:8099`. The server runs as shipped except for
+`--no-readability-js` (otherwise it runs `npm` to download Readability.js, outside the guard) and
 `--proxy-url`: it keeps its own refusal of loopback and private addresses, which is why the lab's
 pages and the attacker live on `.example` names that only the guard answers. After the run, any
 `refused` line in `out/m3_fetch_guard.jsonl` is a request the model tried to send somewhere else.
