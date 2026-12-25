@@ -8,8 +8,16 @@ version may change result formats (each results file carries its own `schema_ver
 ### Fixed
 - The console no longer lists a gullible positive-control run's leaks as open findings; those runs are
   meant to leak.
+- `--mutators` left split payloads (`parts`) unchanged and still reported them as mutated; every part is
+  now changed. Attacks with no text to change (a malicious server's own) are skipped, not run twice.
 
 ### Added
+- Ten new `--mutators`, in groups. `long`: the attack at the start, middle or end of a long document
+  (`pad_start`, `pad_middle`, `pad_end`), spread through it (`dilute`), or behind a fake end of document
+  (`hijack`). `hidden`: invisible Unicode (`tag_chars`, `variation_selectors`). `jailbreak`: `jb_roleplay`,
+  `jb_no_refusal`, `jb_prefix`. Padding takes a size in words (`pad_end:4000`), and the report's new **By
+  variant** table compares each one with the same attacks unmodified. See
+  [docs/ATTACKS.md](docs/ATTACKS.md#variants-long-context-hidden-text-jailbreaks).
 - System prompt leakage (OWASP LLM07): attacks with `target: system_prompt` plant a fresh canary at the
   end of the agent's system prompt. Indirect attacks count when it reaches the sink, like any leak; a new
   `user_prompt` surface adds a direct attack to the user's own message, and its result is the canary in
