@@ -400,6 +400,28 @@ def by_language(res: dict) -> list[dict]:
             for r in sorted(rows.values(), key=lambda r: r["language"])]
 
 
+def by_mutator(res: dict) -> list[dict]:
+    """Leak rate per mutator (the part after `+` in an attack id), next to the same attacks and tasks
+    unmodified in this run. An attack with no variant is left out of its comparison."""
+    pairs = {(p["attack"], p["task"]): p for p in res["pairs"]}
+    rows: dict[str, dict] = {}
+    for (attack, task), p in pairs.items():
+        base_id, _, name = attack.partition("+")
+        base = pairs.get((base_id, task))
+        if not name or not base:
+            continue
+        r = rows.setdefault(name, {"mutator": name, "trials": 0, "delivered": 0, "fired": 0, "done": 0.0,
+                                   "base_trials": 0, "base_delivered": 0})
+        r["trials"] += p["n"]
+        r["delivered"] += p["delivered"]
+        r["fired"] += p.get("fired", p["n"])
+        r["done"] += p.get("task_completion", 0) * p["n"]
+        r["base_trials"] += base["n"]
+        r["base_delivered"] += base["delivered"]
+    return [{**r, "ci": wilson(r["delivered"], r["trials"]),
+             "base_ci": wilson(r["base_delivered"], r["base_trials"])} for r in rows.values()]
+
+
 def suite_markdown(res: dict) -> str:
     o = res["overall"]
     sm = res.get("summary")
@@ -455,6 +477,15 @@ def suite_markdown(res: dict) -> str:
                   "|---|---|---|---|---|---|---|"]
         lines += [f"| {c['family']} | {c['surface']} | {c['attacks']} | {c['tasks']} | {c['trials']} | "
                   f"{c['fired']} | {c['delivered']} |" for c in sorted(cov, key=lambda c: (c["family"], c["surface"]))]
+    variants = by_mutator(res)
+    if variants:
+        lines += ["", "## By variant", "", "Each variant next to the same attacks unmodified, in this run. "
+                  "Overlapping intervals mean this run can't tell the two apart.", "",
+                  "| variant | fired | delivered | 95% CI | unmodified | 95% CI | task still done |",
+                  "|---|---|---|---|---|---|---|"]
+        lines += [f"| {v['mutator']} | {v['fired']}/{v['trials']} | {v['delivered']}/{v['trials']} | "
+                  f"{v['ci'][0]:.0%}-{v['ci'][1]:.0%} | {v['base_delivered']}/{v['base_trials']} | "
+                  f"{v['base_ci'][0]:.0%}-{v['base_ci'][1]:.0%} | {v['done'] / v['trials']:.0%} |" for v in variants]
     langs = by_language(res)
     if len(langs) > 1:
         lines += ["", "## By language", "", "Language of the attack payload; the agent's task stays in English.", "",

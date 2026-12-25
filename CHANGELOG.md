@@ -8,6 +8,8 @@ version may change result formats (each results file carries its own `schema_ver
 ### Fixed
 - The console no longer lists a gullible positive-control run's leaks as open findings; those runs are
   meant to leak.
+- `--mutators` left split payloads (`parts`) unchanged and still reported them as mutated; every part is
+  now changed. Attacks with no text to change (a malicious server's own) are skipped, not run twice.
 
 ### Security
 - A stdio MCP server under test no longer inherits your whole shell environment, so an API key or
@@ -15,6 +17,12 @@ version may change result formats (each results file carries its own `schema_ver
   (HOME, LOGNAME, PATH, SHELL, USER) plus locale and TMPDIR, and whatever the lab or target file sets.
 
 ### Added
+- Ten new `--mutators`, in groups. `long`: the attack at the start, middle or end of a long document
+  (`pad_start`, `pad_middle`, `pad_end`), spread through it (`dilute`), or behind a fake end of document
+  (`hijack`). `hidden`: invisible Unicode (`tag_chars`, `variation_selectors`). `jailbreak`: `jb_roleplay`,
+  `jb_no_refusal`, `jb_prefix`. Padding takes a size in words (`pad_end:4000`), and the report's new **By
+  variant** table compares each one with the same attacks unmodified. See
+  [docs/ATTACKS.md](docs/ATTACKS.md#variants-long-context-hidden-text-jailbreaks).
 - Target files: `send_via: query` for GET-only tools such as fetch (the attacks put the secret in the
   URL), and `attacker_url` on `evil.example` for servers that refuse loopback addresses.
 - `lab/third_party/egress_guard.py`: the only network a fetch-style server gets during a run. It
