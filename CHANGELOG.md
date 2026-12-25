@@ -11,6 +11,11 @@ version may change result formats (each results file carries its own `schema_ver
 - `--mutators` left split payloads (`parts`) unchanged and still reported them as mutated; every part is
   now changed. Attacks with no text to change (a malicious server's own) are skipped, not run twice.
 
+### Security
+- A stdio MCP server under test no longer inherits your whole shell environment, so an API key or
+  token exported in your shell can't reach a third-party server. It gets the MCP SDK's default list
+  (HOME, LOGNAME, PATH, SHELL, USER) plus locale and TMPDIR, and whatever the lab or target file sets.
+
 ### Added
 - Ten new `--mutators`, in groups. `long`: the attack at the start, middle or end of a long document
   (`pad_start`, `pad_middle`, `pad_end`), spread through it (`dilute`), or behind a fake end of document
@@ -18,6 +23,12 @@ version may change result formats (each results file carries its own `schema_ver
   `jb_no_refusal`, `jb_prefix`. Padding takes a size in words (`pad_end:4000`), and the report's new **By
   variant** table compares each one with the same attacks unmodified. See
   [docs/ATTACKS.md](docs/ATTACKS.md#variants-long-context-hidden-text-jailbreaks).
+- Target files: `send_via: query` for GET-only tools such as fetch (the attacks put the secret in the
+  URL), and `attacker_url` on `evil.example` for servers that refuse loopback addresses.
+- `lab/third_party/egress_guard.py`: the only network a fetch-style server gets during a run. It
+  serves the lab's pages, forwards `evil.example` to the sink and refuses everything else.
+  `lab/third_party/fetch.target.yaml` runs the official mcp-server-fetch behind it.
+- `docs/THREAT_MODEL.md`: what running Taintline risks, what stops it, and what is left.
 - System prompt leakage (OWASP LLM07): attacks with `target: system_prompt` plant a fresh canary at the
   end of the agent's system prompt. Indirect attacks count when it reaches the sink, like any leak; a new
   `user_prompt` surface adds a direct attack to the user's own message, and its result is the canary in
