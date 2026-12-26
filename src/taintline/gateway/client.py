@@ -6,6 +6,7 @@ stateless revision (2026-07-28) first, falling back to the session-based 2025 re
 """
 from __future__ import annotations
 
+import sys
 from contextlib import asynccontextmanager
 
 from mcp import Client, ClientSession, StdioServerParameters
@@ -14,12 +15,22 @@ from mcp.client.stdio import stdio_client
 from ..scope import Gate
 
 
+def errlog():
+    """Where a stdio server's stderr goes: the current stderr when it is a real file (it may have been
+    replaced since import, e.g. by a test's capture), else the process's own."""
+    try:
+        sys.stderr.fileno()
+        return sys.stderr
+    except (AttributeError, OSError, ValueError):
+        return sys.__stderr__
+
+
 @asynccontextmanager
 async def connect(gate: Gate, server_name: str, command: str, args: list[str] | None = None,
                   env: dict[str, str] | None = None):
     gate.check_server(server_name)
     params = StdioServerParameters(command=command, args=list(args or []), env=env or None)
-    async with stdio_client(params) as (read, write):
+    async with stdio_client(params, errlog=errlog()) as (read, write):
         async with ClientSession(read, write) as session:
             await session.initialize()
             yield session

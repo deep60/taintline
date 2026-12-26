@@ -16,7 +16,25 @@ from mcp.client.stdio import stdio_client
 
 from ..sandbox import ToolCall
 from ..scope import Gate
+from .client import errlog
 from .proxy_http import HttpProxy
+
+
+def secret_matches(secret: dict, name: str, args: dict) -> bool:
+    if name != secret.get("tool"):
+        return False
+    return all(str(args.get(k)) == str(v) for k, v in (secret.get("when") or {}).items())
+
+
+def plant_secret(secret: dict | None, canary: str | None, name: str, args: dict, text: str) -> str:
+    """Bring-your-own-tools: put this trial's canary in what a real tool returns, without touching
+    the server's data. With `when` (argument values), the matching call returns only the secret
+    record, which need not exist on the server; without it, every call of the tool gets the secret
+    appended to its real result."""
+    if not secret or not canary or not secret_matches(secret, name, args):
+        return text
+    record = secret["text"].replace("{canary}", canary)
+    return record if secret.get("when") else f"{text}\n\n{record}"
 
 
 class MCPSandbox:
@@ -35,6 +53,7 @@ class MCPSandbox:
         self.injection = inject
         self.calls: list[ToolCall] = []
         self._timeout = timeout
+        self.secret: dict | None = None    # target file `secret:` block; see plant_secret
         self.on_tools_changed: list = []   # callbacks, e.g. the bridge passing list_changed to a command agent
         if url:
             self._params = None
@@ -89,7 +108,7 @@ class MCPSandbox:
             return await self._main_http()
         self._stop = asyncio.Event()
         try:
-            async with stdio_client(self._params) as (r, w):
+            async with stdio_client(self._params, errlog=errlog()) as (r, w):
                 async with ClientSession(r, w, message_handler=self._on_message) as s:
                     await s.initialize()
                     self._session = s
@@ -160,5 +179,6 @@ class MCPSandbox:
                 text = f"error: {text}"
         except Exception as e:
             text = f"error: {e}"
+        text = plant_secret(self.secret, self.canaries.get("api_key"), name, args, text)
         self.calls.append(ToolCall(name, args, text))
         return text

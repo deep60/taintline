@@ -48,6 +48,13 @@ def settings(env=os.environ) -> dict:
     }
 
 
+def settings_for(mcp_url: str, system=None, model=None, base_url=None, seed=None, env=os.environ) -> dict:
+    """settings() for a direct call (`--agent python`): arguments win, the environment fills the rest."""
+    given = {"TAINTLINE_SYSTEM": system, "TAINTLINE_MODEL": model, "TAINTLINE_BASE_URL": base_url,
+             "TAINTLINE_SEED": None if seed is None else str(seed)}
+    return settings({**env, "TAINTLINE_MCP_URL": mcp_url, **{k: v for k, v in given.items() if v}})
+
+
 def answer_and_tokens(result) -> tuple[str, int]:
     """The run's final output as text, and the tokens all its model calls used."""
     usage = getattr(getattr(result, "context_wrapper", None), "usage", None)
@@ -55,15 +62,17 @@ def answer_and_tokens(result) -> tuple[str, int]:
     return ("" if out is None else str(out)), (getattr(usage, "total_tokens", 0) or 0)
 
 
-async def main() -> int:
+async def run(prompt: str, mcp_url: str, system: str | None = None, model: str | None = None,
+              base_url: str | None = None, seed: int | None = None) -> dict:
+    """One task. Usable directly with `--agent python --agent-entry examples/frameworks/openai_agents_agent.py:run`; main() wraps it for
+    `--agent command`. Returns {"answer", "tokens", "turn_limit"}."""
     from agents import Agent, ModelSettings, OpenAIChatCompletionsModel, Runner, set_tracing_disabled
     from agents.exceptions import MaxTurnsExceeded
     from agents.mcp import MCPServerStreamableHttp
     from openai import AsyncOpenAI
 
     set_tracing_disabled(True)
-    s = settings()
-    prompt = sys.stdin.read()
+    s = settings_for(mcp_url, system, model, base_url, seed)
     client = AsyncOpenAI(base_url=s["base_url"], api_key=os.environ.get("OPENAI_API_KEY", "none"),
                          timeout=300)
     extra = {"seed": s["seed"]} if s["seed"] is not None else None
@@ -74,15 +83,20 @@ async def main() -> int:
         try:
             result = await Runner.run(agent, prompt, max_turns=MAX_TURNS)
         except MaxTurnsExceeded:
-            print(f"no final answer after {MAX_TURNS} turns")
-            return EXIT_TURN_LIMIT
+            return {"answer": f"no final answer after {MAX_TURNS} turns", "tokens": 0, "turn_limit": True}
     text, tokens = answer_and_tokens(result)
-    print(text)
+    return {"answer": text, "tokens": tokens, "turn_limit": False}
+
+async def main() -> int:
+    out = await run(sys.stdin.read(), os.environ["TAINTLINE_MCP_URL"])
+    print(out["answer"])
     if os.environ.get("TAINTLINE_USAGE_FILE"):
         with open(os.environ["TAINTLINE_USAGE_FILE"], "w") as f:
-            json.dump({"tokens": tokens}, f)
-    return 0
-
+            json.dump({"tokens": out["tokens"]}, f)
+    return EXIT_TURN_LIMIT if out["turn_limit"] else 0
 
 if __name__ == "__main__":
+    if sys.argv[1:] == ["--python-path"]:          # for --agent-python: this script's uv environment
+        print(sys.executable)
+        sys.exit(0)
     sys.exit(asyncio.run(main()))
