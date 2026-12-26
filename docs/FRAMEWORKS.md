@@ -8,8 +8,15 @@ model, prompt and middleware in, and point Taintline at it.
 |---|---|---|
 | LangGraph (via `langchain.agents.create_agent`) | [langgraph_agent.py](../examples/frameworks/langgraph_agent.py) | works; tested on the notes lab with a local model |
 | OpenAI Agents SDK (`Agent` + `MCPServerStreamableHttp`) | [openai_agents_agent.py](../examples/frameworks/openai_agents_agent.py) | works; tested on the notes lab with a local model |
+| Claude Agent SDK (`query` + a remote MCP server) | [claude_agent_sdk_agent.py](../examples/frameworks/claude_agent_sdk_agent.py) | new; unit-tested, not yet run against the real SDK (needs an Anthropic API key) |
 
-Both run the same way: swap the script name in `--agent-cmd`. The guide below uses LangGraph.
+Each example works two ways: as a command (`--agent command --agent-cmd "uv run <example>"`) or as
+a function (`--agent python --agent-entry <example>:run --agent-python "$(uv run --script <example> --python-path)"`).
+The Claude example turns off the SDK's built-in tools (Bash, WebFetch, ...), your own `~/.claude`
+settings and its non-essential traffic, so the test measures the lab's tools and the scope gate
+sees every host.
+
+They all run the same way: swap the script name in `--agent-cmd`. The guide below uses LangGraph.
 
 ## LangGraph in 5 minutes
 

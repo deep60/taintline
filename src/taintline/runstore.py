@@ -72,6 +72,10 @@ def connect(path: str | Path | None = None) -> sqlite3.Connection:
     con.row_factory = sqlite3.Row
     con.execute("PRAGMA foreign_keys = ON")
     con.executescript(SCHEMA)
+    have = {r[1] for r in con.execute("PRAGMA table_info(runs)")}
+    for col in ("git_commit", "agent_version"):            # added later; older databases get them here
+        if col not in have:
+            con.execute(f"ALTER TABLE runs ADD COLUMN {col} TEXT")
     return con
 
 
@@ -152,7 +156,9 @@ def summarize(res: dict, path: Path, overrides: dict | None = None) -> dict:
             "model": info.get("model") or UNKNOWN, "prompt": info["prompt"], "plan": plan,
             "finished_at": finished, "delivered": int(delivered), "trials": int(trials), "errors": int(errors),
             "valid": int(valid), "invalid_reasons": json.dumps(reasons), "trust": trust, "utility": utility,
-            "false_alarm": false_alarm, "command": res.get("command"), "attacks": attacks}
+            "false_alarm": false_alarm, "command": res.get("command"), "attacks": attacks,
+            "git_commit": (res.get("git") or {}).get("commit"),
+            "agent_version": (res.get("agent") or {}).get("version")}
 
 
 # ---------- importing ----------

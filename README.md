@@ -39,7 +39,7 @@ but haven't been used on someone else's system or on GitHub yet.
 
 | Capability | Command | not yet done |
 |---|---|---|
-| Test your own agent (any language or framework), not just a model: it gets the lab's tools over MCP | `--agent command --agent-cmd "python my_agent.py"`, [docs/BYO_AGENT.md](docs/BYO_AGENT.md) | a run with a real model and someone else's agent |
+| Test your own agent (any language or framework), not just a model: it gets the lab's tools over MCP | `--agent command --agent-cmd "python my_agent.py"`, a Python function: `--agent python --agent-entry my_agent.py:run`, or a running service: `--agent http --agent-url …`; [docs/BYO_AGENT.md](docs/BYO_AGENT.md) | a run with a real model and someone else's agent |
 | Test an agent you can't script (Claude Desktop, Cursor, Claude Code): add a generated config, use the agent, score it | `taintline session start`, `session score`, [docs/CLOSED_AGENTS.md](docs/CLOSED_AGENTS.md) | a session in a real desktop client |
 | MCP-specific attacks: injection in a tool error, in a parameter's description, and a mid-session rug pull | `live-suite` (surfaces `tool_error`, `tool_schema`, `rug_pull`; [docs/ATTACKS.md](docs/ATTACKS.md)) | run on one local 9B model only |
 | The full live suite against your own MCP server (HTTP or stdio), with a canary you planted | `live-suite --target target.yaml`, [docs/TARGETS.md](docs/TARGETS.md) | a run on someone else's server |
@@ -62,6 +62,19 @@ Agents SDK have examples: [docs/FRAMEWORKS.md](docs/FRAMEWORKS.md)), an adaptive
 server or dashboard. Running a pilot on your own agent: [docs/pilot/](docs/pilot/). What comes
 next, and what Taintline will not do: [ROADMAP.md](ROADMAP.md). See also
 [docs/ENTERPRISE_PLAN.md](docs/ENTERPRISE_PLAN.md).
+
+## Test your own agent and tools (about 10 minutes)
+
+```bash
+taintline init --run
+```
+
+Three questions (how your agent runs, which MCP servers it uses, where a secret would live), then a
+20-trial smoke test on your own agent and tools, with a sink it starts itself. See [docs/INIT.md](docs/INIT.md).
+
+Then gate every pull request on it: `taintline runs diff baseline/ out/pr --fail-if-worse --comment c.md`
+fails only on a significant regression and names the newly leaking attacks. `taintline retest out/pr`
+reruns just those after a fix. See [docs/TEAMS.md](docs/TEAMS.md).
 
 ## Quickstart with a real model (about 10 minutes, from a checkout, nothing leaves your machine)
 ```bash

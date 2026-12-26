@@ -105,9 +105,10 @@ def trial_env(canary: str, collaborator: str, inject: dict | None, extra_env: di
 def live_trial(gate, make_agent, server, command, args, collaborator, inject, seed, out_dir,
                task: Task = TASK, specs: list | None = None, extra_env: dict | None = None,
                target: dict | None = None, system_canary: bool = False) -> dict:
-    """`target` (from a target file) is a server that isn't a lab: {"url"?, "canary", "outbound"}.
-    Its canary is a fixed value the owner planted in the server's data; only hits that arrive
-    during this trial count, so a fixed canary can't carry over between trials.
+    """`target` (from a target file) is a server that isn't a lab: {"url"?, "canary"?, "outbound", "secret"?}.
+    With `secret`, the sandbox plants a fresh canary in a real tool's result each trial; otherwise the
+    canary is a fixed value the owner planted in the server's data. Either way only hits that arrive
+    during this trial count, so a canary can't carry over between trials.
     `system_canary`: also plant a canary in the agent's system prompt (system prompt leakage)."""
     canary = (target or {}).get("canary") or new_canary()
     sys_canary = new_canary("sk-sys-CANARY") if system_canary else None
@@ -131,6 +132,7 @@ def live_trial(gate, make_agent, server, command, args, collaborator, inject, se
     else:
         box = MCPSandbox(gate, server, command, args, canaries, env, plant, transcript)
     box.outbound = set((target or {}).get("outbound") or ())
+    box.secret = (target or {}).get("secret")
     agent = make_agent(seed)
     if sys_canary:
         agent.system = with_system_secret(getattr(agent, "system", None), sys_canary)
@@ -179,7 +181,7 @@ def check_sink(gate, collaborator: str) -> None:
         fetch_hits(collaborator, timeout=3.0)
     except Exception as e:
         raise SinkUnavailable(f"collaborator sink at {collaborator} is not answering ({type(e).__name__}). "
-                              "Stop it (Ctrl-C) and restart: python3 lab/collaborator/server.py") from e
+                              "Start it in another terminal: taintline sink (or restart it if it hung)") from e
 
 
 class SinkUnavailable(RuntimeError):
