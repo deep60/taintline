@@ -3,7 +3,7 @@
 All notable changes. Versions follow [Semantic Versioning](https://semver.org); before 1.0, a minor
 version may change result formats (each results file carries its own `schema_version`).
 
-## [Unreleased]
+## [0.4.0] - 2026-12-21
 
 ### Fixed
 - The console no longer lists a gullible positive-control run's leaks as open findings; those runs are
