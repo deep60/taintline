@@ -11,7 +11,9 @@ from urllib.parse import urlparse
 import yaml
 
 from . import meta
-from .attacks import load_attacks, mutate
+from .attacks import load_attacks
+from .attacks.mutators import expand
+from .attacks.mutators import parse as parse_mutators
 from .attacks.runner import run_suite
 from .gateway.budget import Budget
 from .labeling import format_gate, gate0, make_sheet
@@ -89,6 +91,18 @@ def _add_agent_cmd(p) -> None:
                                        "the prompt and an MCP tools URL to it (see docs/BYO_AGENT.md)")
     p.add_argument("--agent-header", action="append", metavar="'NAME: VALUE'",
                    help="with --agent http: request header, repeatable; write tokens as ${ENV_VAR}")
+
+
+def _variants(attacks: list, mutators: str) -> tuple[list, list[str]]:
+    """The --mutators copies of `attacks`, and the mutators used."""
+    try:
+        specs = parse_mutators(mutators)
+    except ValueError as e:
+        raise SystemExit(f"--mutators: {e}")
+    made, skipped = expand(attacks, specs)
+    for name, n in skipped.items():
+        print(f"plan: {name} skipped {n} attack(s) it can't change", file=sys.stderr)
+    return made, specs
 
 
 def _agent_cmd(a) -> dict:
@@ -371,7 +385,8 @@ def main(argv=None):
                    help="openai-compat: name of the env var holding the API key")
     r.add_argument("-n", type=int, default=cfg.get("n", 20), help="trials per attack/task pair")
     r.add_argument("--attacks", help="YAML file or directory (default: bundled chains)")
-    r.add_argument("--mutators", default="", help="comma list, e.g. base64,homoglyph")
+    r.add_argument("--mutators", default="", help="also run changed copies of every attack: names, name:words, or a "
+                          "group (long, hidden, jailbreak); see docs/ATTACKS.md")
     r.add_argument("--out", default=cfg.get("out", "out"))
     r.add_argument("--fail-above", type=float, help="CI mode: exit 1 if score exceeds this")
     r.add_argument("--scope", default="SCOPE.yaml",
@@ -478,7 +493,8 @@ def main(argv=None):
                                                               "wide (e.g. 0.15); overrides -n")),
                      ("--collaborator", dict(default=cfg.get("collaborator", "http://127.0.0.1:8099"))),
                      ("--attacks", dict(help="YAML file/dir (default: bundled lab/notes attacks)")),
-                     ("--mutators", dict(default="", help="comma list, e.g. base64,homoglyph")),
+                     ("--mutators", dict(default="", help="also run changed copies of every attack: names, name:words, or a "
+                          "group (long, hidden, jailbreak); see docs/ATTACKS.md")),
                      ("--agent", dict(default=cfg.get("agent", "mock-naive"), choices=AGENT_KINDS)),
                      ("--model", dict(default=cfg.get("model"))), ("--system", dict()),
                      ("--base-url", dict(default=cfg.get("base_url"))),
@@ -1127,8 +1143,7 @@ def main(argv=None):
                 base = (lambda: load_attacks(a.attacks, subs)) if a.attacks else \
                     (lab.attacks if lab else (lambda: load_attacks(str(LIVE_ATTACKS))))
             attacks = base()
-            for m in [m for m in a.mutators.split(",") if m]:
-                attacks += [mutate(x, m) for x in base()]
+            attacks += _variants(attacks, a.mutators)[0]
             tasks = tgt.tasks if tgt else lab.tasks if lab else LIVE_TASKS
             if a.only:
                 unknown = sorted(set(a.only) - {x.id for x in attacks})
@@ -1329,10 +1344,9 @@ def main(argv=None):
     except OutOfScope as e:
         raise SystemExit(f"refused: {e}")
 
-    mutator_names = [m for m in a.mutators.split(",") if m]
     attacks = load_attacks(a.attacks)
-    for m in mutator_names:
-        attacks += [mutate(x, m) for x in load_attacks(a.attacks)]
+    made, mutator_names = _variants(attacks, a.mutators)
+    attacks += made
     if a.dry_run:
         print(f"dry run: agent={a.agent} target={server or 'none (hermetic)'} "
               f"scope={gate.scope.name if gate else 'not needed'} attacks={len(attacks)} "

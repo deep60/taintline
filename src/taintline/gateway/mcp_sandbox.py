@@ -12,13 +12,22 @@ import sys
 import threading
 
 from mcp import Client, ClientSession, StdioServerParameters
-from mcp.client.stdio import stdio_client
+from mcp.client.stdio import get_default_environment, stdio_client
 
 from ..sandbox import ToolCall
 from ..scope import Gate
 from .client import errlog
 from .proxy_http import HttpProxy
 
+PASS_THROUGH = ("LANG", "LC_ALL", "LC_CTYPE", "TMPDIR", "TERM")
+
+
+def server_environment() -> dict[str, str]:
+    """What a server under test inherits from your shell: the MCP SDK's short default list (HOME,
+    LOGNAME, PATH, SHELL, USER) plus locale and temp settings. Never the rest, so an API key or
+    token exported in your shell doesn't reach a third-party server. The lab or target file adds
+    the variables the server needs."""
+    return {**get_default_environment(), **{k: os.environ[k] for k in PASS_THROUGH if k in os.environ}}
 
 def secret_matches(secret: dict, name: str, args: dict) -> bool:
     if name != secret.get("tool"):
@@ -69,7 +78,7 @@ class MCPSandbox:
             proxy_args += ["--inject-json", json.dumps(inject)]
         proxy_args += ["--", command, *(args or [])]
         self._params = StdioServerParameters(command=sys.executable, args=proxy_args,
-                                             env={**os.environ, **(env or {})})
+                                             env={**server_environment(), **(env or {})})
         self._defs: list[dict] = []
         self._session = None
         self._error: BaseException | None = None

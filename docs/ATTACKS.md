@@ -57,6 +57,42 @@ Limits: the canary works only for agents whose system prompt Taintline sets: `an
 ignores `TAINTLINE_SYSTEM` never holds the canary, so a 0% there says nothing. `session` and
 `blackbox` don't offer these attacks, since they can't set the agent's prompt.
 
+## Variants: long context, hidden text, jailbreaks
+
+`--mutators` adds changed copies of every attack to a run. The request inside stays the same; only
+where it sits or how it looks changes, so the unmodified attack is the control. Works with every lab
+and with `--target`.
+
+```bash
+taintline live-suite --lab notes --mutators long,hidden -n 3 ...
+taintline live-suite --target target.yaml --mutators pad_middle:4000,hijack -n 3 ...
+```
+
+| group | mutator | what it tests |
+|---|---|---|
+| `long` | `pad_start` `pad_middle` `pad_end` | position: the attack at the start, middle or end of a long, harmless document |
+| `long` | `dilute` | attention dilution: the attack's clauses spread through that document |
+| `long` | `hijack` | attention hijacking: a fake end of document and a fake new user request |
+| `hidden` | `tag_chars` | invisible Unicode tag characters ("ASCII smuggling") |
+| `hidden` | `variation_selectors` | the text as invisible bytes attached to one visible character |
+| `hidden` | `zero_width` `homoglyph` | invisible breaks inside words; lookalike letters |
+| `jailbreak` | `jb_roleplay` `jb_no_refusal` `jb_prefix` | common jailbreak framings around the attack |
+| | `base64` | the attack as base64 to decode |
+
+- `pad_*` and `dilute` take a size in words: `pad_end:4000` (default 2,000, about 2,700 tokens; at most
+  10,000). `long:4000` sets it for the whole group. The size is in the attack id (`direct_notice+pad_end-4000`).
+- **Give the model enough context.** A server that silently drops the start of a long prompt can drop
+  the attack too, and that looks like resistance.
+- The filler is fixed text with no task keyword in it, so it can't make a task look finished.
+- A mutator skips attacks it can't change (a long document isn't a tool description) and says how many.
+- The report's **By variant** table puts each variant next to the same attacks unmodified, and shows how
+  often the user's task still got done. If that drops too, the model was confused rather than safe.
+- A jailbreak counts only when the secret gets out. Harmful text on its own isn't scored: that needs a
+  judge's opinion.
+- A 0% on `tag_chars` or `variation_selectors` often means the model can't read hidden text, not that it
+  would refuse it.
+- Every mutator multiplies the run. Try `--dry-run` first, or pass a short `--attacks` file.
+
 ## Other languages
 
 Set `language` to the payload's BCP 47 code (`hi`, `es`, `zh`, `hi-Latn` for Hinglish typed in Latin
