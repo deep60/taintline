@@ -22,4 +22,4 @@ out/
 .DS_Store
 
 # third-party server installs (docs/THIRD_PARTY.md)
-third_party/
+/third_party/

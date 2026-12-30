@@ -35,7 +35,7 @@ jobs:
           taintline test --agent ./my_agent.py --tier quick --workers 4 --out out/test
           echo "test exit $? (1 = leaks seen; the gate below decides pass or fail)"
           exit 0
-      - name: Compare with the baseline
+      - name: Compare with the baseline, and comment on the pull request
         id: gate
         uses: deep60/taintline@main        # pin a tag or SHA once released
         with:
@@ -43,12 +43,6 @@ jobs:
           results: out/test/run
           baseline: .taintline/baseline.json
           comment-file: taintline-gate.md
-      - name: Post or update the pull-request comment
-        if: ${{ always() && hashFiles('taintline-gate.md') != '' }}
-        env:
-          GH_TOKEN: ${{ github.token }}
-          PR: ${{ github.event.pull_request.number }}
-        run: gh pr comment "$PR" --body-file taintline-gate.md --edit-last --create-if-none
       - name: Keep the run as an artifact
         if: always()
         uses: actions/upload-artifact@v4

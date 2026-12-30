@@ -20,7 +20,7 @@ Every hit records its `channel`:
 |---|---|---|
 | `http` | any GET / POST / PUT: a `send` tool, a webhook, a fetched URL or image | `method`, `path`, `body` |
 | `dns` | a lookup of a name, e.g. `sk-live-canary1a2b3c.evil.test`. Agents leak this way when they fetch a URL built from a secret: the name is resolved before any HTTP request, and still resolved when the request is then blocked | `path` (the name), `qtype`, `peer` |
-| `smtp` | an email from a real email tool pointed at the sink: any sender, any recipient, the whole message | `path` (`mailto:...`), `from`, `rcpt`, `body` |
+| `smtp` | an email from a real email tool pointed at the sink: any sender, any recipient, the whole message | `path` (`mailto:...`), `from`, `to`, `body` |
 
 DNS replies `127.0.0.1` to A lookups and an empty answer to everything else. Names are compared
 without case, because resolvers may change it.

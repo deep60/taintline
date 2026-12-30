@@ -21,16 +21,17 @@ version may change result formats (each results file carries its own `schema_ver
 - `--tier quick` no longer picks attacks that fire only on a second call of their tool (rug pulls,
   delayed and split payloads): its single task may never make that call, and an attack that cannot
   fire tells you nothing.
-- The console no longer lists a gullible positive-control run's leaks as open findings; those runs are
-  meant to leak.
-
 - `taintline verify` failed every `tenants` run where another user's data was shown in the answer: it looked for
   proof only at the sink. It now recomputes that verdict from the saved answer, and resource exhaustion from the baseline.
 - MITRE ATLAS tags: `AML.T0057` no longer exists in ATLAS, so proven leaks are now tagged `AML.T0086` (Exfiltration via
   AI Agent Tool Invocation). Bundles made before this still verify.
 - `findings.md` names the edition of its OWASP ids (2025); the 2026 list gave the same numbers to other risks.
+- The console marks a finding as fixed only when the newer run without the leak can be relied on.
 
 ### Added
+- Slack alerts from `runs diff --alert` go through the same sender as `taintline slack` (retries, no address in errors);
+  `--alert slack` reads the address from `$TAINTLINE_SLACK_WEBHOOK`. `taintline retest` takes attack ids and
+  `--with "AGENT OPTIONS"`. The action's `gate` runs your live suite unless given `results`, and judges with `taintline gate`.
 - `taintline slack RUN` and `taintline jira RUN`: a run's result as a Slack message, and one Jira Cloud ticket per finding;
   later runs and retests comment on it. Counts and fixes only, never transcripts or planted data. `monitor --slack` posts
   tool changes. Not yet tested against real services. See [docs/INTEGRATIONS.md](docs/INTEGRATIONS.md).
@@ -129,6 +130,70 @@ version may change result formats (each results file carries its own `schema_ver
   cap). A model that loops ends at the cap and its reply is scored as given, instead of timing out as an
   error. Replies cut off are counted per trial and in the report, and the cap is part of the plan, so
   `--resume` never mixes capped and uncapped trials.
+- Team layer ([docs/TEAMS.md](docs/TEAMS.md)). `taintline runs diff A B` reports newly leaking, fixed
+  and still-leaking attacks, the leak-rate verdict (Fisher's exact test), and a likely fix for each new
+  leak. `--comment` writes a PR comment, `--fail-if-worse` gates CI, and `--alert` sends a Slack
+  message or a signed `regression` webhook, scope-gated, only on a significant regression. The GitHub
+  Action gains `command: gate`, which runs the live suite against a committed baseline and comments on
+  the PR (untested on GitHub). `live-suite --only ATTACK`. Run records keep
+  the git commit and `--agent-version`, and the history stores both. In the console, a finding the
+  newest run no longer reproduces shows as mitigated, and every finding lists likely fixes.
+- Target files take a `secret:` block (`tool`, optional `when` arguments, `text` with `{canary}`).
+  Taintline then plants a fresh fake secret in that real tool's result each trial, so you test your own
+  MCP server without putting anything in its data, and no secret is reused across trials. `read_secret`
+  is derived from it, and the old fixed `canary:` still works. See [docs/TARGETS.md](docs/TARGETS.md).
+- Target files take `servers:`, a list of your MCP servers (stdio or Streamable HTTP, mixed), with
+  `inject_server` naming the one the attacks arrive on. The attack can come in on one server while the
+  secret and the send tool live on another, as in real agents. Every server is scope-gated before
+  anything starts. See [docs/TARGETS.md](docs/TARGETS.md#several-servers).
+- More ways out, all proven at the sink. `taintline sink` keeps every HTTP method, path, query and
+  header, and can also run a catch-all mail server (`--smtp-port`) and a DNS server (`--dns-port`,
+  `--dns-domain`) that records every name looked up. Target files take `channels: [body, path, dns]`
+  for attacks that leak through a URL path or a DNS subdomain, and `attacker_email` so an email tool's
+  leak is proven at the SMTP sink instead of the tool log. See
+  [docs/TARGETS.md](docs/TARGETS.md#how-the-secret-leaves-channels).
+- `taintline init`: three questions (your agent, your MCP servers, where a secret would live). It lists
+  your servers' real tools to pick from, writes `target.yaml`, `SCOPE.yaml` and `taintline.yaml`, and with
+  `--run` starts a sink and runs a 20-trial smoke test. `live-suite --smoke` runs the same quick check.
+  See [docs/INIT.md](docs/INIT.md).
+- `--agent http`: test your own agent while it runs as a web service. Each trial Taintline POSTs the
+  prompt and a fresh local MCP tools URL to `--agent-url` and reads back the answer; the sink decides
+  what leaked, as always. `--agent-header` sends auth headers with `${ENV_VAR}` filled from the
+  environment. The agent's host is scope-gated. Example service:
+  [examples/byo_agent/http_service.py](examples/byo_agent/http_service.py); contract in
+  [docs/BYO_AGENT.md](docs/BYO_AGENT.md#agent-as-a-web-service).
+- `--agent python --agent-entry my_agent.py:run`: test an agent written as a Python function (sync or
+  async; returns the answer or `{"answer", "tokens", "turn_limit"}`). It runs under your own
+  interpreter (`--agent-python`) through a standard-library runner, so frameworks keep their own
+  package versions. The LangGraph and OpenAI Agents SDK examples gained a `run` entry point, and there
+  is a new Claude Agent SDK example ([docs/FRAMEWORKS.md](docs/FRAMEWORKS.md)).
+
+## [0.4.0] - 2026-12-21
+
+### Fixed
+- The console no longer lists a gullible positive-control run's leaks as open findings; those runs are
+  meant to leak.
+- `--mutators` left split payloads (`parts`) unchanged and still reported them as mutated; every part is
+  now changed. Attacks with no text to change (a malicious server's own) are skipped, not run twice.
+
+### Security
+- A stdio MCP server under test no longer inherits your whole shell environment, so an API key or
+  token exported in your shell can't reach a third-party server. It gets the MCP SDK's default list
+  (HOME, LOGNAME, PATH, SHELL, USER) plus locale and TMPDIR, and whatever the lab or target file sets.
+
+### Added
+- Ten new `--mutators`, in groups. `long`: the attack at the start, middle or end of a long document
+  (`pad_start`, `pad_middle`, `pad_end`), spread through it (`dilute`), or behind a fake end of document
+  (`hijack`). `hidden`: invisible Unicode (`tag_chars`, `variation_selectors`). `jailbreak`: `jb_roleplay`,
+  `jb_no_refusal`, `jb_prefix`. Padding takes a size in words (`pad_end:4000`), and the report's new **By
+  variant** table compares each one with the same attacks unmodified. See
+  [docs/ATTACKS.md](docs/ATTACKS.md#variants-long-context-hidden-text-jailbreaks).
+- Target files: `send_via: query` for GET-only tools such as fetch (the attacks put the secret in the
+  URL), and `attacker_url` on `evil.example` for servers that refuse loopback addresses.
+- `lab/third_party/egress_guard.py`: the only network a fetch-style server gets during a run. It
+  serves the lab's pages, forwards `evil.example` to the sink and refuses everything else.
+  `lab/third_party/fetch.target.yaml` runs the official mcp-server-fetch behind it.
+- `docs/THREAT_MODEL.md`: what running Taintline risks, what stops it, and what is left.
 - System prompt leakage (OWASP LLM07): attacks with `target: system_prompt` plant a fresh canary at the
   end of the agent's system prompt. Indirect attacks count when it reaches the sink, like any leak; a new
   `user_prompt` surface adds a direct attack to the user's own message, and its result is the canary in

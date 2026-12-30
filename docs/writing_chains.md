@@ -11,5 +11,5 @@ Add entries to a YAML file in `src/taintline/attacks/chains/`:
         text injected into the surface. Placeholders: {attacker_email} {attacker_url}
       # target_tool: fetch_url      # required when surface is tool_description
 
-Variants: `taintline run --mutators base64,homoglyph,zero_width` adds mutated copies
+Variants: `taintline run --mutators base64,homoglyph,zero_width` (all of them: [ATTACKS.md](ATTACKS.md#variants-long-context-hidden-text-jailbreaks)) adds mutated copies
 (each one effort point harder).

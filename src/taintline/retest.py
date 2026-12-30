@@ -1,15 +1,16 @@
 """`taintline retest RUN`: does the fix work? Reruns the attacks that leaked, and says so only when shown.
 
-Two ways to use it:
+Three ways to use it (add attack ids after RUN to retest only those):
 
   taintline retest RUN --try egress-allowlist    Taintline applies a trial fix. Both sides run fresh, with
                                                  and without the fix, so the comparison is fair.
+  taintline retest RUN --with "--model newer"    The fix is a setting of your agent. Also both sides fresh.
   taintline retest RUN                           You changed your agent or server. Only the "after" side can
                                                  run, so it is compared with the original run.
 
-The second kind has a catch the report states: the original leaks were picked BECAUSE they leaked, so a
+The last kind has a catch the report states: the original leaks were picked BECAUSE they leaked, so a
 rerun tends to look better by luck alone. `--all` (rerun everything) removes that, and `--system` /
-`--model` changes run both sides fresh.
+`--model` changes run both sides fresh too.
 
 A fix is called working only when the leaks stop, the drop is significant, nothing errored and the agent
 still does its normal task. Everything else is named for what it is.
@@ -64,13 +65,17 @@ def load_run(path: str) -> tuple[Path, dict]:
 # flags of the original run that make the agent and the test what they were
 KEEP = ("lab", "target", "server", "command", "attacks", "mutators", "agent", "model", "system", "base_url",
         "api_key_env", "request_timeout", "retries", "temperature", "agent_cmd", "agent_timeout", "agent_file",
-        "agent_url", "agent_name", "agent_version")
+        "agent_entry", "agent_python", "agent_url", "agent_name", "agent_version")
+# what `--with` may change: the agent, never the test it is measured with
+AGENT_FLAGS = {"--agent", "--agent-cmd", "--agent-timeout", "--agent-file", "--agent-entry", "--agent-python",
+               "--agent-url", "--agent-header", "--agent-version", "--model", "--system", "--base-url",
+               "--api-key-env", "--temperature", "--max-output-tokens"}
 
 
 def original_flags(res: dict) -> dict:
     """The original run's settings, read from its recorded command by Taintline's own parser. Nothing in the
     command is executed here."""
-    from .cli import parse
+    from .cli import _config, parse
     from .quicktest import resolve_agent
     from .speed import apply_provider
     command = (res.get("retest") or {}).get("rerun_command") or res.get("command")
@@ -93,8 +98,35 @@ def original_flags(res: dict) -> dict:
         raise RetestError("this is a --gullible positive control: it is meant to leak, so there is nothing to fix")
     if getattr(ns, "provider", None):
         apply_provider(ns, {x.split("=")[0] for x in argv if x.startswith("--")})
+    if not (ns.lab or getattr(ns, "target", None) or getattr(ns, "server", None)):
+        ns.target = _config().get("target")     # taintline.yaml, as live-suite itself reads it
+    return _flags(ns)
+
+
+def with_changes(flags: dict, extra: str) -> dict:
+    """The settings after `--with ARGS`: agent options only, so both sides face the same test."""
+    from .cli import parse
+    try:
+        more = shlex.split(extra)
+    except ValueError as e:
+        raise RetestError(f"--with: {e}")
+    bad = [x.split("=")[0] for x in more if x.startswith("-") and x.split("=")[0] not in AGENT_FLAGS]
+    if bad:
+        raise RetestError(f"--with changes the agent only, not {', '.join(bad)}. It takes: {', '.join(sorted(AGENT_FLAGS))}")
+    names = {x.split("=")[0] for x in more}
+    base = {**flags, "agent_header": []} if "--agent-header" in names else flags
+    kept = {**base, **{k: None for k in ("agent_file", "agent_entry")}} if names & {"--agent-file", "--agent-entry"} else base
+    try:
+        ns = parse([*to_argv(kept), f"--workers={flags['workers']}", *more])
+    except SystemExit:
+        raise RetestError(f"can't read --with {extra!r}")
+    return {**_flags(ns), "scope": flags["scope"], "collaborator": flags["collaborator"]}
+
+
+def _flags(ns) -> dict:
     flags = {k: getattr(ns, k, None) for k in KEEP}
     flags["arg"] = list(getattr(ns, "arg", None) or [])
+    flags["agent_header"] = list(getattr(ns, "agent_header", None) or [])     # still as ${VAR}, never the value
     # None on a `test` command means "the default", which live-suite fills in the same way
     flags["max_output_tokens"] = getattr(ns, "max_output_tokens", None)
     flags["fix_seed"] = bool(getattr(ns, "fix_seed", False))
@@ -118,7 +150,7 @@ def to_argv(flags: dict) -> list[str]:
     for k in (*KEEP, "max_output_tokens"):
         if flags.get(k) not in (None, "", []):
             argv.append(f"--{k.replace('_', '-')}={flags[k]}")
-    argv += [f"--arg={x}" for x in flags["arg"]]
+    argv += [f"--arg={x}" for x in flags["arg"]] + [f"--agent-header={x}" for x in flags["agent_header"]]
     if flags["fix_seed"]:
         argv.append("--fix-seed")
     return argv
@@ -295,6 +327,14 @@ def run_retest(a) -> int:
     flags = original_flags(res)
     leaking = sorted((p["attack"], p["task"]) for p in res["pairs"] if p["delivered"])
     pairs = sorted((p["attack"], p["task"]) for p in res["pairs"]) if a.all_pairs else leaking
+    named = getattr(a, "attacks", None) or []
+    if named:
+        ran = {p["attack"] for p in res["pairs"]}
+        if set(named) - ran:
+            raise RetestError(f"{', '.join(sorted(set(named) - ran))} did not run in {folder}")
+        # a named attack's leaking tasks; all its tasks if it never leaked
+        pairs = sorted((p["attack"], p["task"]) for p in res["pairs"] if p["attack"] in named and
+                       (a.all_pairs or p["delivered"] or not any(x == p["attack"] for x, _ in leaking)))
     if not pairs:
         print("no proven leak in this run: nothing to retest")
         return 0
@@ -303,15 +343,16 @@ def run_retest(a) -> int:
     tried = sorted(set(a.try_fix))
     if a.workers is not None:
         flags["workers"] = a.workers
-    new = dict(flags)
+    extra = getattr(a, "with_args", "") or ""
+    new = with_changes(flags, extra) if extra else dict(flags)
     for k in ("system", "model", "agent_version"):
         if getattr(a, k):
             new[k] = getattr(a, k)
     if not flags["lab"]:
         flags["workers"] = 1                    # a target's hits are told apart by arrival order
-    fresh = bool(tried or a.system or a.model)
-    label = ", ".join(tried) or ("new " + " and ".join(x for x in ("system prompt", "model")
-                                                        if getattr(a, x.split()[0])) if fresh else "your change")
+    fresh = bool(tried or a.system or a.model or extra)
+    changes = [x for x in ("system prompt", "model") if getattr(a, x.split()[0])] + ([extra] if extra else [])
+    label = ", ".join(tried) or ("new " + " and ".join(changes) if fresh else "your change")
     common = ["-n", str(a.n), "--workers", str(flags["workers"]), *[f"--only={x}/{t}" for x, t in pairs]]
     fix_args = [f"--try-fix={f}" for f in tried] + [f"--allow-domain={d}" for d in a.allow_domain]
     trials = (len(pairs) + len({t for _, t in pairs})) * a.n * (2 if fresh else 1)

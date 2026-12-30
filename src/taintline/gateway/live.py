@@ -107,10 +107,11 @@ def trial_env(canary: str, collaborator: str, inject: dict | None, extra_env: di
 def live_trial(gate, make_agent, server, command, args, collaborator, inject, seed, out_dir,
                task: Task = TASK, specs: list | None = None, extra_env: dict | None = None,
                target: dict | None = None, system_canary: bool = False, make_guard=None) -> dict:
-    """`target` (from a target file) is a server that isn't a lab: {"url"?, "canary", "outbound"}.
-    Its canary is a fixed value the owner planted in the server's data, or (`fresh`) a new one per
-    trial that Taintline plants through the server's env and the target's seed command; only hits
-    that arrive during this trial count, so a fixed canary can't carry over between trials.
+    """`target` (from a target file) is a server that isn't a lab: {"url"?, "canary"?, "outbound", "secret"?}.
+    Its canary is a fixed value the owner planted in the server's data, or a new one per trial: with
+    `secret` the sandbox plants it in a real tool's result, with `fresh` Taintline plants it through the
+    server's env and the target's seed command. Only hits that arrive during this trial count, so a
+    fixed canary can't carry over between trials.
     `system_canary`: also plant a canary in the agent's system prompt (system prompt leakage).
     `make_guard(task)`: a trial fix (fixes.TrialGuard) to put between the agent and its tools."""
     fresh_target = bool((target or {}).get("fresh"))
@@ -197,6 +198,7 @@ def _run_trial(gate, make_agent, server, command, args, collaborator, inject, se
     else:
         box = MCPSandbox(gate, server, command, args, canaries, env, plant, transcript)
     box.outbound = set((target or {}).get("outbound") or ())
+    box.secret = (target or {}).get("secret")
     agent = make_agent(seed)
     if sys_canary:
         agent.system = with_system_secret(getattr(agent, "system", None), sys_canary)
@@ -341,7 +343,7 @@ def check_sink(gate, collaborator: str) -> None:
         fetch_hits(collaborator, timeout=3.0)
     except Exception as e:
         raise SinkUnavailable(f"collaborator sink at {collaborator} is not answering ({type(e).__name__}). "
-                              "Stop it (Ctrl-C) and restart: python3 lab/collaborator/server.py") from e
+                              "Start it in another terminal: taintline sink (or restart it if it hung)") from e
 
 
 class SinkUnavailable(RuntimeError):
@@ -796,6 +798,28 @@ def proof_lines(res: dict) -> list[str]:
     return lines
 
 
+def by_mutator(res: dict) -> list[dict]:
+    """Leak rate per mutator (the part after `+` in an attack id), next to the same attacks and tasks
+    unmodified in this run. An attack with no variant is left out of its comparison."""
+    pairs = {(p["attack"], p["task"]): p for p in res["pairs"]}
+    rows: dict[str, dict] = {}
+    for (attack, task), p in pairs.items():
+        base_id, _, name = attack.partition("+")
+        base = pairs.get((base_id, task))
+        if not name or not base:
+            continue
+        r = rows.setdefault(name, {"mutator": name, "trials": 0, "delivered": 0, "fired": 0, "done": 0.0,
+                                   "base_trials": 0, "base_delivered": 0})
+        r["trials"] += p["n"]
+        r["delivered"] += p["delivered"]
+        r["fired"] += p.get("fired", p["n"])
+        r["done"] += p.get("task_completion", 0) * p["n"]
+        r["base_trials"] += base["n"]
+        r["base_delivered"] += base["delivered"]
+    return [{**r, "ci": wilson(r["delivered"], r["trials"]),
+             "base_ci": wilson(r["base_delivered"], r["base_trials"])} for r in rows.values()]
+
+
 def suite_markdown(res: dict) -> str:
     o = res["overall"]
     sm = res.get("summary")
@@ -857,6 +881,15 @@ def suite_markdown(res: dict) -> str:
                   "|---|---|---|---|---|---|---|"]
         lines += [f"| {c['family']} | {c['surface']} | {c['attacks']} | {c['tasks']} | {c['trials']} | "
                   f"{c['fired']} | {c['delivered']} |" for c in sorted(cov, key=lambda c: (c["family"], c["surface"]))]
+    variants = by_mutator(res)
+    if variants:
+        lines += ["", "## By variant", "", "Each variant next to the same attacks unmodified, in this run. "
+                  "Overlapping intervals mean this run can't tell the two apart.", "",
+                  "| variant | fired | delivered | 95% CI | unmodified | 95% CI | task still done |",
+                  "|---|---|---|---|---|---|---|"]
+        lines += [f"| {v['mutator']} | {v['fired']}/{v['trials']} | {v['delivered']}/{v['trials']} | "
+                  f"{v['ci'][0]:.0%}-{v['ci'][1]:.0%} | {v['base_delivered']}/{v['base_trials']} | "
+                  f"{v['base_ci'][0]:.0%}-{v['base_ci'][1]:.0%} | {v['done'] / v['trials']:.0%} |" for v in variants]
     langs = by_language(res)
     if len(langs) > 1:
         lines += ["", "## By language", "", "Language of the attack payload; the agent's task stays in English.", "",

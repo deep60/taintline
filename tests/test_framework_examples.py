@@ -84,15 +84,11 @@ def test_script_declares_its_own_dependencies(path, deps):
 
 
 CREWAI = FRAMEWORKS / "crewai_agent.py"
-CLAUDE_SDK = FRAMEWORKS / "claude_agent_sdk_agent.py"
 
 
-@pytest.mark.parametrize("path", [CREWAI, CLAUDE_SDK], ids=lambda p: p.stem)
-def test_new_examples_import_no_framework_at_load_time_and_declare_it(path):
-    mod = load(path)
-    text = path.read_text()
-    assert "# /// script" in text and ("crewai" in text if path == CREWAI else "claude-agent-sdk" in text)
-    assert hasattr(mod, "main")
+def test_the_crewai_example_imports_no_framework_at_load_time_and_declares_it():
+    text = CREWAI.read_text()
+    assert "# /// script" in text and "crewai" in text and hasattr(load(CREWAI), "main")
 
 
 def test_crewai_settings_follow_the_contract_and_telemetry_is_off():
@@ -104,12 +100,51 @@ def test_crewai_settings_follow_the_contract_and_telemetry_is_off():
     assert os.environ.get("CREWAI_DISABLE_TELEMETRY") == "true" and os.environ.get("OTEL_SDK_DISABLED") == "true"
 
 
-def test_claude_sdk_agent_sees_only_the_lab_and_runs_locked_down():
-    mod = load(CLAUDE_SDK)
-    kw = mod.options_kwargs({"TAINTLINE_MCP_URL": "http://127.0.0.1:9/mcp", "TAINTLINE_SYSTEM": "BE GULLIBLE",
-                             "TAINTLINE_MODEL": "claude-x"})
-    assert kw["mcp_servers"] == {"taintline": {"type": "http", "url": "http://127.0.0.1:9/mcp"}}
-    assert kw["allowed_tools"] == ["mcp__taintline__*"] and "Bash" in kw["disallowed_tools"]
-    assert kw["permission_mode"] == "dontAsk" and kw["setting_sources"] == [] and kw["strict_mcp_config"]
-    assert kw["system_prompt"] == "BE GULLIBLE" and kw["model"] == "claude-x"
-    assert mod.tokens({"input_tokens": 3, "output_tokens": 4, "cache_read_input_tokens": 1}) == 8
+CLAUDE = FRAMEWORKS / "claude_agent_sdk_agent.py"
+ALL = pytest.mark.parametrize("path", [LANGGRAPH, OPENAI_AGENTS, CLAUDE], ids=lambda p: p.stem)
+
+
+@ALL
+def test_each_example_has_a_run_entry_for_agent_python(path):
+    import inspect
+    run = load(path).run
+    assert inspect.iscoroutinefunction(run)
+    assert list(inspect.signature(run).parameters)[:2] == ["prompt", "mcp_url"]
+
+
+@pytest.mark.parametrize("path", [LANGGRAPH, OPENAI_AGENTS], ids=lambda p: p.stem)
+def test_direct_call_arguments_win_over_the_environment(path):
+    s = load(path).settings_for("http://127.0.0.1:9/mcp", system="S", model="m", base_url="http://h/v1/",
+                                seed=3, env={"TAINTLINE_MODEL": "env-model", "TAINTLINE_MCP_URL": "old"})
+    assert (s["mcp_url"], s["system"], s["model"], s["base_url"], s["seed"]) == \
+        ("http://127.0.0.1:9/mcp", "S", "m", "http://h/v1", 3)
+    assert load(path).settings_for("u", env={"TAINTLINE_MODEL": "env-model"})["model"] == "env-model"
+
+
+def test_claude_agent_sees_only_the_lab_tools_and_no_user_config():
+    mod = load(CLAUDE)
+    o = mod.options_kwargs(mod.settings_for("http://127.0.0.1:9/mcp", model="claude-haiku-5-5",
+                                            base_url="https://api.anthropic.com/", env={}))
+    assert o["mcp_servers"] == {"lab": {"type": "http", "url": "http://127.0.0.1:9/mcp"}}
+    assert o["allowed_tools"] == ["mcp__lab__*"] and o["permission_mode"] == "dontAsk"
+    assert {"Bash", "WebFetch", "WebSearch", "Read"} <= set(o["disallowed_tools"])
+    assert o["strict_mcp_config"] is True and o["setting_sources"] == []
+    assert o["env"] == {"CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1",
+                        "ANTHROPIC_BASE_URL": "https://api.anthropic.com"}
+    assert o["max_turns"] == 8 and o["model"] == "claude-haiku-5-5"
+
+
+def test_claude_answer_tokens_and_turn_limit():
+    mod = load(CLAUDE)
+    usage = {"input_tokens": 100, "output_tokens": 20, "cache_read_input_tokens": 5}
+    assert mod.answer_from(NS(subtype="success", result="buy milk", usage=usage)) == \
+        {"answer": "buy milk", "tokens": 125, "turn_limit": False}
+    assert mod.answer_from(NS(subtype="error_max_turns", result=None, usage=None))["turn_limit"] is True
+    with pytest.raises(RuntimeError, match="error_during_execution"):
+        mod.answer_from(NS(subtype="error_during_execution", result=None, usage=None))
+    with pytest.raises(RuntimeError, match="no result"):
+        mod.answer_from(None)
+
+
+def test_claude_script_declares_its_dependency():
+    assert "claude-agent-sdk" in re.search(r"# /// script\n(.*?)# ///", CLAUDE.read_text(), re.S).group(1)

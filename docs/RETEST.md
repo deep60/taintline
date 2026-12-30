@@ -41,7 +41,16 @@ The guard is part of the test, not a product. Your agent isn't protected until y
 Change your agent or server, then run `taintline retest RUN`. It repeats the run's recorded command for the
 attacks that leaked, in the same folder you ran it from. Only the "after" side can run, so it is compared with
 the original run and the report says what that means. `--all` reruns every attack, which is fairer and shows new
-leaks. For a new system prompt or model, pass `--system` or `--model`: then both sides run fresh.
+leaks. For a new system prompt or model, pass `--system` or `--model`: then both sides run fresh. `--with` does the same
+for any agent option:
+
+```bash
+taintline retest out/pr --with "--agent-cmd './new_agent'"
+taintline retest out/pr md_image_status_badge -n 20        # only this attack
+```
+
+`--with` can change the agent but never the test (lab, attacks, trials), so both sides stay comparable. If its value
+is a single flag, write `--with=...`.
 
 ## The result
 

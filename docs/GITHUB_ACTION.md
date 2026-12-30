@@ -115,9 +115,12 @@ The action exposes this as the `exit-code` output and fails the job on 1 or 3.
 | `scope` | `SCOPE.yaml` | monitor |
 | `sarif-file` | `taintline.sarif` | both |
 | `upload-sarif` | `true` | audit, monitor (needs `security-events: write`) |
-| `results` | `out/test/run` | gate: the new run's folder or results.json |
+| `run-args` | `--smoke` | gate: arguments for the live suite it runs |
+| `results` | | gate: a run an earlier step made; skips running the live suite |
 | `baseline` | `.taintline/baseline.json` | gate |
-| `comment-file` | `taintline-gate.md` | gate: where the pull-request comment is written |
+| `comment` | `true` | gate: keep one comment on the pull request |
+| `comment-file` | `taintline-gate.md` | gate: where that comment is written |
+| `alert` | | gate: Slack webhook address (from a repository secret) to message on a regression |
 
 ## Limits
 

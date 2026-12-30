@@ -155,6 +155,7 @@ def test_cli_import_with_nothing_to_import_fails(tmp_path):
 
 def test_run_record_names_agent_model_prompt_and_time(monkeypatch):
     monkeypatch.setattr("sys.argv", ["taintline", "live-suite", "--model", "x y"])
+    monkeypatch.setattr("taintline.cli._ARGV", None)          # no earlier main() call's argv
     a = Namespace(agent="openai-compat", model="x y", base_url="http://h/v1", gullible=False, system=None,
                   temperature=0.6, fix_seed=True, agent_cmd=None)
     rec = _run_record(a, None)

@@ -246,7 +246,7 @@ def test_retest_end_to_end(leaky, capsys):
 def test_only_rejects_an_unknown_pair(tmp_path):
     scope = tmp_path / "s.yaml"
     scope.write_text("name: x\nauthorized_by: me\nservers: [notes, '127.0.0.1:1']\n")
-    with pytest.raises(SystemExit, match="no such ATTACK/TASK"):
+    with pytest.raises(SystemExit, match="no attack named nope/x"):
         main(["live-suite", "--lab", "notes", "--only", "nope/x", "--scope", str(scope), "--dry-run"])
 
 

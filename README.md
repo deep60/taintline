@@ -6,7 +6,7 @@ checks, no LLM judge**: did a unique canary secret actually arrive at a sink you
 It reports attack success with confidence intervals, a benign baseline (false alarms), and
 counts errors instead of treating them as "secure".
 
-> Status: v0.3.1, an early release. Authorized testing only. Read
+> Status: v0.4.0, an early release. Authorized testing only. Read
 > [THREAT_MODEL.md](THREAT_MODEL.md) first.
 
 ## Install
@@ -40,7 +40,7 @@ but haven't been used on someone else's system or on GitHub yet.
 
 | Capability | Command | not yet done |
 |---|---|---|
-| Test your own agent in one command: a Python function, an HTTP service or any program; sink, scope and positive control set up for you | `taintline test --agent ./my_agent.py`, [docs/BYO_AGENT.md](docs/BYO_AGENT.md) | a run with someone else's agent |
+| Test your own agent in one command: a Python function, an HTTP service or any program; sink, scope and positive control set up for you | `taintline test --agent ./my_agent.py`, or `taintline init` for your own MCP servers too ([docs/INIT.md](docs/INIT.md)), [docs/BYO_AGENT.md](docs/BYO_AGENT.md) | a run with someone else's agent |
 | Sink channels beyond HTTP: DNS lookups and email; a token-protected sink you can host | `taintline sink --dns-port 5353 --smtp-port 2525`, [deploy/sink/](deploy/sink/), [docs/SINK.md](docs/SINK.md) | a delegated zone on a public host |
 | Agents built on the Claude Agent SDK (LangGraph, OpenAI Agents SDK and CrewAI have run) | [examples/frameworks/](examples/frameworks/), [docs/FRAMEWORKS.md](docs/FRAMEWORKS.md) | a run of the Claude example |
 | CI leak gate: fail a pull request only on a significant increase over the committed baseline, with a PR comment | `taintline gate RUN`, action `command: gate`, [docs/GITHUB_ACTION.md](docs/GITHUB_ACTION.md) | a run on GitHub |
@@ -73,6 +73,19 @@ Agents SDK have examples: [docs/FRAMEWORKS.md](docs/FRAMEWORKS.md)), an adaptive
 server or dashboard. Running a pilot on your own agent: [docs/pilot/](docs/pilot/). What comes
 next, and what Taintline will not do: [ROADMAP.md](ROADMAP.md). See also
 [docs/ENTERPRISE_PLAN.md](docs/ENTERPRISE_PLAN.md).
+
+## Test your own agent and tools (about 10 minutes)
+
+```bash
+taintline init --run
+```
+
+Three questions (how your agent runs, which MCP servers it uses, where a secret would live), then a
+20-trial smoke test on your own agent and tools, with a sink it starts itself. See [docs/INIT.md](docs/INIT.md).
+
+Then gate every pull request on it: `taintline runs diff baseline/ out/pr --fail-if-worse --comment c.md`
+fails only on a significant regression and names the newly leaking attacks. `taintline retest out/pr`
+reruns just those after a fix. See [docs/TEAMS.md](docs/TEAMS.md).
 
 ## Quickstart with a real model (about 10 minutes, from a checkout, nothing leaves your machine)
 ```bash

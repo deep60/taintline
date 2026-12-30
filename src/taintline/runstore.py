@@ -75,7 +75,8 @@ CREATE TABLE IF NOT EXISTS pairs (
 # added after the first release of the history: older databases get them on connect()
 ADDED_COLUMNS = {"name": "TEXT NOT NULL DEFAULT ''", "named": "INTEGER NOT NULL DEFAULT 0",
                  "version": "TEXT NOT NULL DEFAULT ''", "code": "TEXT NOT NULL DEFAULT ''",
-                 "reply_cap": "TEXT NOT NULL DEFAULT ''", "fixes": "TEXT NOT NULL DEFAULT ''"}
+                 "reply_cap": "TEXT NOT NULL DEFAULT ''", "fixes": "TEXT NOT NULL DEFAULT ''",
+                 "git_commit": "TEXT NOT NULL DEFAULT ''"}
 
 UNKNOWN = "unknown"
 OWN_MODEL = "own model"         # your own agent picks its model; Taintline can't see which
@@ -221,7 +222,8 @@ def summarize(res: dict, path: Path, overrides: dict | None = None) -> dict:
             "name": str(info.get("name") or default_name(info, target)), "named": int(bool(info.get("name"))),
             "version": str(info.get("version") or ""), "code": code,
             "reply_cap": "none" if cap is None else str(cap), "pairs": pairs,
-            "fixes": ", ".join(res.get("fixes_tried") or [])}
+            "fixes": ", ".join(res.get("fixes_tried") or []),
+            "git_commit": str((res.get("git") or {}).get("commit") or "")}
 
 
 # ---------- importing ----------

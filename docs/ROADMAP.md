@@ -81,6 +81,13 @@ rule (v3) as `LABEL_RULE.txt`; a literal reader of the rule agrees with the orac
 (scripted agents). Still open, and each needs a real model: the "40+ pairs at n>=10" run, and human G0
 labels on a cross-server or browser run and on encoded leaks. Tasks are still keyword checks.
 
+### M2 check (2026-12-15)
+Exit check as written is met: `out/multilingual/gm_notes_multilingual` ran 96 attack/task pairs live (n=5,
+valid, 0 false alarms on the baseline) and every live-suite report has the coverage table. Code items 1-6 are
+all in (`taintline labs`: 8 labs, 24 tasks; `attacks validate --lab` passes on all 8; `selftest` passes).
+The stricter goals stay open: 40+ pairs at n>=10 (the largest n>=10 runs have 24 pairs) and human G0 labels
+on a cross-server or browser run.
+
 ## M3. Real third-party MCP servers (1 week)
 1. **Streamable HTTP** client and proxy (stdio is done). Read the current spec text first; support the
    current and previous revision, fail loudly on unknown.
@@ -103,6 +110,16 @@ Done on real servers (`docs/M3_REPORT.md`): enumerate, static scan, pin and moni
 per field. Pins store per-part hashes; older pin files still load.
 Not done: no agent run against a third-party server, no third-party server over HTTP, no malicious rug pull in
 the wild (the malicious variant is the lab `rugpull` server), no OAuth for remote servers.
+
+### M3 status update (2026-12-15)
+Built: an agent run against a third-party server. `lab/third_party/fetch.target.yaml` runs the official
+`mcp-server-fetch` as shipped (plus `--proxy-url`) through the attack suite; `lab/third_party/egress_guard.py`
+is its only network (lab pages from memory, `evil.example` forwarded to the sink, everything else refused and
+logged). Target files gained `send_via: query` (GET-only exfiltration) and `attacker_url`. Tested end to end
+with a stand-in fetch server. Safety item 4 is done: `docs/THREAT_MODEL.md`, and a stdio server under test no
+longer inherits your shell environment (an exported API key used to reach it).
+Still open: the real-model run on the real fetch server (needs the server reinstalled and a model running),
+a third-party server over HTTP, and OAuth.
 
 ## M4. Scores and reports (3-4 days)
 - `schema_version` in `results.json`; SARIF 2.1.0 output; `--fail-above` for CI on live runs.

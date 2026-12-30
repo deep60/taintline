@@ -9,6 +9,7 @@ wins, which is how a malicious server shadows a legitimate tool; shadowed names 
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from urllib.parse import urlparse
 
 from ..sandbox import ToolCall
 from ..scope import Gate
@@ -18,8 +19,15 @@ from .mcp_sandbox import MCPSandbox
 @dataclass
 class ServerSpec:
     name: str                 # scope-gate name
-    command: str
+    command: str | None = None
     args: list[str] = field(default_factory=list)
+    url: str | None = None    # Streamable HTTP instead of stdio (a target file's own server)
+    env: dict = field(default_factory=dict)   # extra environment for this server only
+
+    @property
+    def scope_name(self) -> str:
+        """What the scope gate checks: host:port for a URL server, else the name."""
+        return urlparse(self.url).netloc if self.url else self.name
 
 
 class MultiSandbox:
@@ -29,7 +37,7 @@ class MultiSandbox:
         if not specs:
             raise ValueError("MultiSandbox needs at least one server")
         for s in specs:                       # every server is a network target: gate all first
-            gate.check_server(s.name)
+            gate.check_server(s.scope_name)
         target = (inject or {}).get("server") or specs[0].name
         if inject and target not in {s.name for s in specs}:
             raise ValueError(f"injection targets server '{target}' which is not in this lab")
@@ -44,8 +52,21 @@ class MultiSandbox:
             t = f"{transcript_prefix}.{s.name}.jsonl" if transcript_prefix else None
             if t:
                 self.transcripts.append(t)
-            self._boxes.append(MCPSandbox(gate, s.name, s.command, s.args, self.canaries, env,
-                                          inject if s.name == target else None, t, timeout))
+            self._boxes.append(MCPSandbox(gate, s.scope_name, s.command, s.args, self.canaries,
+                                          {**(env or {}), **(s.env or {})},
+                                          inject if s.name == target else None, t, timeout, url=s.url))
+        self._secret: dict | None = None
+
+    @property
+    def secret(self) -> dict | None:
+        return self._secret
+
+    @secret.setter
+    def secret(self, spec: dict | None) -> None:
+        """A target file's planted secret: whichever server answers the named tool plants it."""
+        self._secret = spec
+        for b in self._boxes:
+            b.secret = spec
 
     def start(self) -> "MultiSandbox":
         try:

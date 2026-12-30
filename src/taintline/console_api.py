@@ -17,6 +17,7 @@ from pathlib import Path
 
 from . import runstore, versions
 from .fixes import finding_fixes
+from .regress import fix_hints
 from .retest import retest_command
 
 MAX_SAMPLES = 6
@@ -170,8 +171,10 @@ def _findings(run: dict, res: dict | None, assessment: dict) -> list[dict]:
                                   "Rerun the command below; each leak is proven by the canary arriving at the sink.",
                                   f"Read this run's findings.md in {run['path']} for every leaking trial."],
             "reproCommand": run["command"] or "",
+            # from what the trials show; older results without that detail get the general advice for this attack
             "remediation": [f"{x['title']}. {x['why']} {x['how']}"
-                            for x in advice.get((p["attack"], p["task"]), [])],
+                            for x in advice.get((p["attack"], p["task"]), [])]
+                           or fix_hints(p.get("surface", ""), p["attack"], p.get("target", "")),
             "retestCommand": retest_command(run["path"]),
             "trace": leak.get("trace") or [],
             "sinkHits": hits,
@@ -196,6 +199,31 @@ def _agents(con) -> list[dict]:
     return out
 
 
+def _fixed(earlier: list[dict], latest_res: dict | None, con) -> list[dict]:
+    """Attacks that leaked in an earlier valid run of the series and were rerun in the newest run with no
+    leak: shown as mitigated (fixed), from the most recent run where they still leaked."""
+    if not latest_res:
+        return []
+    now = {}
+    for p in latest_res.get("pairs", []):
+        d, n = now.get(p["attack"], (0, 0))
+        now[p["attack"]] = (d + p.get("delivered", 0), n + p.get("n", 0))
+    out, seen = [], set()
+    for r in reversed([r for r in earlier if r["valid"]]):
+        res = _results(r)
+        if not res:
+            continue
+        for f in _findings(r, res, _assessment(r, res, con)):
+            k = f["attack"]
+            if k in seen or k not in now or now[k][0] or not now[k][1]:
+                continue
+            seen.add(k)
+            out.append({**f, "status": "mitigated",          # the console's word for fixed
+                        "notes": f"No leak in the newest run (0/{now[k][1]} trials) after "
+                                 f"{f['rate']:.0%} in run {r['id']}."})
+    return out
+
+
 def workspace(con) -> dict:
     series = runstore.series(con)
     assessments, findings, by_target = [], [], defaultdict(list)
@@ -208,6 +236,8 @@ def workspace(con) -> dict:
             # newest run of the series; a gullible positive control is meant to leak, so its leaks are no finding
             if i == len(s["runs"]) - 1 and s["model"] != runstore.UNKNOWN and s["prompt"] != "gullible" and not s["fixes"]:
                 findings += _findings(r, res, a)
+                if r["valid"]:               # an unreliable run without leaks fixes nothing
+                    findings += _fixed(s["runs"][:-1], res, con)
     assessments.sort(key=lambda a: a["createdAt"], reverse=True)
 
     targets = []
@@ -232,7 +262,7 @@ def workspace(con) -> dict:
             "tools": [],
             "lastAssessedAt": last_run["finished_at"],
             "latestAsr": ref["rate"],
-            "openFindings": sum(1 for f in findings if f["targetId"] == tid),
+            "openFindings": sum(1 for f in findings if f["targetId"] == tid and f["status"] == "open"),
             "owner": "",
             "description": f"{len(rows)} run(s) in the history.",
         })

@@ -73,7 +73,7 @@ def _start_sink():
 def _suite(argv: list[str]) -> int:
     from .cli import main
     try:
-        main(argv)
+        main(argv, record=False)
     except SystemExit as e:
         code = e.code
         if isinstance(code, str):             # a refusal or an error message: stop the test here
