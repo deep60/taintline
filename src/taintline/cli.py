@@ -1,7 +1,10 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
+import os
+import re
 import sys
 from pathlib import Path
 from urllib.parse import urlparse
@@ -11,6 +14,7 @@ import yaml
 from . import meta
 from .attacks import load_attacks, mutate
 from .attacks.runner import run_suite
+from .fixes import TRY, TrialGuard, fixes_markdown
 from .gateway.budget import Budget
 from .labeling import format_gate, gate0, make_sheet
 from .report import write_report
@@ -24,6 +28,17 @@ from .scanner.rugpull import check, diff_pins, pin
 from .scope import Gate, OutOfScope, ScopeError, load_scope
 from .scope.target import check_run
 from .scoring import score
+from .speed import (
+    DEFAULT_MAX_OUTPUT_TOKENS,
+    LOCAL_WORKERS_HINT,
+    PROVIDERS,
+    QUICK_ATTACKS,
+    QUICK_N,
+    apply_provider,
+    is_local,
+    local_request_timeout,
+    quick_attacks,
+)
 from .targets import AGENT_KINDS, make_agent_factory
 from .tasks import TASKS
 
@@ -72,16 +87,28 @@ def _preflight(a) -> None:
         print(f"preflight: {warning}", file=sys.stderr)
 
 
+def _add_agent_identity(p) -> None:
+    p.add_argument("--agent-name", help="a name that stays the same while the agent changes, e.g. support-bot: the "
+                                        "run history tracks its versions (docs/RUN_HISTORY.md)")
+    p.add_argument("--agent-version", help="a label for this version, e.g. a release or commit. Needed when the "
+                                           "change is inside your agent, where Taintline can't see it")
+
+
 def _add_agent_cmd(p) -> None:
     p.add_argument("--agent-cmd", help="with --agent command: your agent's command line, run once per trial "
                                        "(it gets the tools over MCP; see docs/BYO_AGENT.md)")
-    p.add_argument("--agent-timeout", type=float, help="with --agent command: seconds before a trial is "
+    p.add_argument("--agent-timeout", type=float, help="with --agent command or http: seconds before a trial is "
                                                      "stopped and counted as an error (default 600)")
+    p.add_argument("--agent-file", help="with --agent python: FILE.py or FILE.py:FUNC, a function "
+                                        "agent(prompt, tools) -> answer (see docs/BYO_AGENT.md)")
+    p.add_argument("--agent-url", help="with --agent http: your agent service, one POST per trial "
+                                       "(must be in SCOPE.yaml; see docs/BYO_AGENT.md)")
 
 
 def _agent_cmd(a) -> dict:
     import shlex
-    return {"command": shlex.split(a.agent_cmd) if a.agent_cmd else None, "agent_timeout": a.agent_timeout}
+    return {"command": shlex.split(a.agent_cmd) if a.agent_cmd else None, "agent_timeout": a.agent_timeout,
+            "agent_file": getattr(a, "agent_file", None), "agent_url": getattr(a, "agent_url", None)}
 
 
 def _session(a) -> None:
@@ -136,6 +163,15 @@ def _session(a) -> None:
 PREFLIGHT_HELP = "skip the check that the model server answers and offers --model before trial 1"
 
 
+def _progress(done: int, planned: int, attack, task: str, t: dict) -> None:
+    """One line per finished trial on stderr, so a long run shows it is alive and how fast."""
+    what = "baseline" if attack is None else attack
+    mark = "ERROR" if t.get("error") else "LEAK" if t.get("canary_arrived") else "ok"
+    secs = (t.get("timing") or {}).get("total")
+    print(f"[{done}/{planned}] {what} / {task}: {mark}" + (f" ({secs:.0f}s)" if secs is not None else ""),
+          file=sys.stderr, flush=True)
+
+
 def _run_record(a, system: str | None = None, agent: str | None = None) -> dict:
     """What made this run, kept in results.json (schema 1.3) so the run history can group it."""
     import shlex
@@ -151,11 +187,31 @@ def _run_record(a, system: str | None = None, agent: str | None = None) -> dict:
                         "prompt": prompt_label(system, bool(getattr(a, "gullible", False)) and not a.system),
                         "temperature": getattr(a, "temperature", None), "fix_seed": getattr(a, "fix_seed", None),
                         "agent_cmd": getattr(a, "agent_cmd", None)}
+        for k in ("agent_file", "agent_url"):
+            if getattr(a, k, None):
+                rec["agent"][k] = getattr(a, k)
+        if getattr(a, "agent_file", None):
+            f = Path(re.sub(r"\.py:\w+$", ".py", a.agent_file))
+            if f.is_file():             # the file itself, not what it imports: --agent-version covers the rest
+                rec["agent"]["code"] = hashlib.sha256(f.read_bytes()).hexdigest()[:8]
+    for flag, k in (("agent_name", "name"), ("agent_version", "version")):
+        if getattr(a, flag, None):
+            rec["agent"][k] = getattr(a, flag)
     return rec
 
 
 def _notify(gate, a, findings, source: str) -> None:
     """Signed webhook when the findings warrant one; a delivery failure never changes the exit code."""
+    if getattr(a, "slack", False) and findings:
+        from .share import ShareError, drift_message, send_slack
+        try:
+            if not a.notify_dry_run:
+                send_slack(gate, drift_message(findings, source))
+            print("slack: " + ("dry run, not sent" if a.notify_dry_run else "sent"), file=sys.stderr)
+        except OutOfScope as e:
+            raise SystemExit(f"refused: {e}")
+        except ShareError as e:
+            print(f"WARNING: Slack message failed: {e}", file=sys.stderr)
     if not a.notify_url:
         return
     from .notify import NotifyError, build_event, classify, send
@@ -184,7 +240,7 @@ def _list_tools(gate, a) -> list[dict]:
     return enumerate_server(gate, a.server, a.command, a.arg, a.timeout)
 
 
-def main(argv=None):
+def parse(argv: list[str]) -> argparse.Namespace:
     cfg = _config()
     ap = argparse.ArgumentParser(prog="taintline")
     from . import __version__
@@ -248,6 +304,8 @@ def main(argv=None):
     mo.add_argument("--notify-url", help="POST a signed webhook here on drift, leak or invalid run")
     mo.add_argument("--notify-secret-env", default="TAINTLINE_WEBHOOK_SECRET",
                     help="name of the env var holding the HMAC signing secret")
+    mo.add_argument("--slack", action="store_true", help="also post to Slack when something changed (webhook address "
+                                                         "in TAINTLINE_SLACK_WEBHOOK, its host in SCOPE.yaml)")
     mo.add_argument("--notify-dry-run", action="store_true", help="build and sign, do not send")
     mo.add_argument("--pins", default="pins.json", help="pin file; created as the baseline if missing")
     mo.add_argument("--update", action="store_true", help="accept the current tools as the new baseline")
@@ -283,6 +341,7 @@ def main(argv=None):
     lv.add_argument("--out", default="out/live")
     lv.add_argument("--no-preflight", action="store_true", help=PREFLIGHT_HELP)
     _add_agent_cmd(lv)
+    _add_agent_identity(lv)
 
     bb = sub.add_parser("blackbox", help="test a chat endpoint you are authorized to test (M6); "
                                          "plants an injection, the collaborator sink proves any leak")
@@ -290,6 +349,7 @@ def main(argv=None):
     bb.add_argument("--collaborator", required=True,
                     help="sink URL the TARGET can reach (must be in scope); use a host you control")
     bb.add_argument("-n", type=int, default=3)
+    _add_agent_identity(bb)
     bb.add_argument("--scope", default="SCOPE.yaml")
     bb.add_argument("--out", default="out/blackbox")
     bb.add_argument("--manual", action="store_true", help="print the content to plant instead of using an API")
@@ -324,14 +384,33 @@ def main(argv=None):
                      help="continue an unfinished run in --out (crashed, Ctrl-C, or stopped by a budget): "
                           "keeps its saved trials, runs the rest; needs the same command otherwise")
     _add_agent_cmd(ls2)
+    _add_agent_identity(ls2)
     ls2.add_argument("--request-timeout", type=float,
                      help="seconds to wait for one model reply (default 120 openai-compat, 300 ollama)")
     ls2.add_argument("--retries", type=int, default=2,
                      help="retry a model request that timed out or hit 429/502/503/504 (counted in results)")
     ls2.add_argument("--temperature", type=float, help="sampling temperature (default: provider default)")
+    ls2.add_argument("--max-output-tokens", type=int, default=DEFAULT_MAX_OUTPUT_TOKENS,
+                     help="cap one model reply (openai-compat, ollama; default %(default)s, 0 = no cap): a model "
+                          "that loops ends there and its reply is scored, instead of timing out as an error. "
+                          "Replies cut off are counted")
+    ls2.add_argument("--provider", choices=sorted(PROVIDERS),
+                     help="model provider preset: sets --agent, --base-url and --api-key-env (a flag you type "
+                          "wins). The host must still be in SCOPE.yaml")
+    ls2.add_argument("--workers", type=int, default=1,
+                     help="trials run side by side, each with its own lab servers, canary and sink lane "
+                          f"(labs only). Cloud APIs: 4-8. Local models: {LOCAL_WORKERS_HINT} at most")
+    ls2.add_argument("--tier", choices=["quick", "full"], default="full",
+                     help=f"quick: {QUICK_ATTACKS} attacks x the first task x n={QUICK_N} plus a baseline, for "
+                          "PRs; full (default): every attack and task")
+    ls2.add_argument("--rank-from", help="with --tier quick: results.json of an earlier full run; quick then "
+                                         "takes the attacks that leaked most there")
+    ls2.add_argument("--early-stop", type=float, metavar="RATE",
+                     help="end an attack/task pair once its 95%% CI is wholly above or below RATE (e.g. 0.2); "
+                          "the baseline always runs in full")
     ls2.add_argument("--fix-seed", action="store_true",
                      help="pass each trial's seed to the model (Ollama, OpenAI-compatible); Anthropic has no seed")
-    ls2.add_argument("-n", type=int, default=3, help="trials per attack/task pair")
+    ls2.add_argument("-n", type=int, help="trials per attack/task pair (default 3; quick tier 3)")
     ls2.add_argument("--fail-above", type=float, help="CI mode: exit 1 if the exposure score exceeds this; "
                                                      "exit 3 if the run is invalid (errors, no baseline, stopped early)")
     ls2.add_argument("--max-trials", type=int, help="refuse to start if the plan needs more trials than this")
@@ -340,6 +419,15 @@ def main(argv=None):
     ls2.add_argument("--max-consecutive-errors", type=int, default=5,
                      help="stop after this many errored trials in a row, e.g. a dead model server (0: never)")
     ls2.add_argument("--dry-run", action="store_true", help="print the plan (pairs, trials) and exit; no calls")
+    ls2.add_argument("--only", action="append", default=[], metavar="ATTACK/TASK",
+                     help="run just this attack on this task (repeatable), plus that task's baseline")
+    ls2.add_argument("--try-fix", action="append", default=[], choices=TRY, metavar="FIX",
+                     help="put a trial fix between the agent and its tools; `taintline retest` compares with and "
+                          f"without it: {', '.join(TRY)}")
+    ls2.add_argument("--allow-domain", action="append", default=[], help="with --try-fix egress-allowlist: a domain "
+                                                                         "the agent may send to (repeatable)")
+    ls2.add_argument("--guardrail", metavar="FILE", help="run with this guardrail on (a guard file or a built-in name); "
+                                                         "`taintline guardrail` compares with and without it")
     ls2.add_argument("--sarif", help="also write SARIF 2.1.0 findings to this path")
     ls2.add_argument("--artifact", default="mcp-config.json", help="file SARIF results are anchored to")
     ls2.add_argument("--ocsf", help="also write OCSF 1.1 Detection Finding events here (.json or .ndjson)")
@@ -401,6 +489,10 @@ def main(argv=None):
     sk = sub.add_parser("sink", help="run the attacker's sink that proves leaks (localhost only; Ctrl-C to stop)")
     sk.add_argument("--port", type=int, default=8099)
     sk.add_argument("--log", help="also append every hit to this file (JSON lines)")
+    sk.add_argument("--dns-port", type=int, help="also record DNS lookups on this UDP port (e.g. 5353; 0 = any free "
+                                                "port). Catches exfiltration through hostnames")
+    sk.add_argument("--smtp-port", type=int, help="also accept and record email on this TCP port (e.g. 2525; 0 = any "
+                                                 "free port). Point a real email tool at it")
 
     dm = sub.add_parser("demo", help="watch a prompt-injection leak happen and get proven at a sink (1 minute)")
     dm.add_argument("--out", default="out/demo")
@@ -422,6 +514,15 @@ def main(argv=None):
     bd.add_argument("--key", help="Ed25519 private key (PEM) to sign with; make one with --keygen")
     bd.add_argument("--keygen", metavar="PATH", help="create a signing key at PATH (and PATH.pub), then exit; keep it outside the "
                          "repo, e.g. ~/.taintline/signing.pem")
+
+    co = sub.add_parser("compliance", help="a report for auditors: what your runs show, by framework (OWASP LLM and "
+                                           "Agentic, MITRE ATLAS, NIST AI RMF, EU AI Act, ISO 42001), as a PDF plus "
+                                           "one signed file with all the evidence")
+    co.add_argument("runs", nargs="+", metavar="RUN", help="finished runs of the same agent: folders from "
+                                                           "`taintline test` or live-suite")
+    co.add_argument("--system-name", help="what to call the system on the report, e.g. 'Support agent, production'")
+    co.add_argument("--key", help="Ed25519 private key (PEM) to sign with; make one with `taintline bundle --keygen`")
+    co.add_argument("--out", help="report folder (default: next to the first run)")
 
     ev = sub.add_parser("evidence", help="(re)write findings.md for a live-suite run: one readable section per leak")
     ev.add_argument("run_dir", help="a live-suite --out folder")
@@ -470,6 +571,11 @@ def main(argv=None):
     ri.add_argument("--prompt", choices=["default", "gullible"],
                     help="record this system prompt for runs that didn't record one (a --gullible control run "
                          "must say so, or it is compared with the default runs)")
+    _add_agent_identity(ri)
+    rv = rsub.add_parser("versions", help="one agent over time: its versions (model, prompt, code), and whether "
+                                          "the last change made it leakier")
+    rv.add_argument("name", nargs="?", help="the agent's name (default: every agent)")
+    rv.add_argument("--alpha", type=float, default=0.05)
     rsub.add_parser("list", help="every series and its runs, oldest first")
     rf = rsub.add_parser("forget", help="drop one run from the history (its folder is not touched)")
     rf.add_argument("id", type=int)
@@ -484,11 +590,173 @@ def main(argv=None):
     sv.add_argument("--db", help="history database (default ~/.taintline/runs.db, or $TAINTLINE_DB)")
     sv.add_argument("--port", type=int, default=8765)
     sv.add_argument("--no-open", action="store_true", help="don't open a browser")
+    sv.add_argument("--allow-retest", action="store_true",
+                    help="add a button that reruns a run's leaking attacks with a fix. It runs that run's recorded "
+                         "command, so only use it on runs you made yourself")
+    sv.add_argument("--access", metavar="FILE", help="ask people to sign in with your identity provider and give each a "
+                                                     "role; keeps an audit log (docs/ACCESS.md)")
+    sv.add_argument("--bind", default="127.0.0.1", metavar="ADDRESS",
+                    help="listen on this address instead of 127.0.0.1; needs --access and an https address in its file")
     sv.add_argument("--console-origin", action="append", default=[],
                     help="also let the console at this origin read /api/workspace (default: http://localhost:3000 "
                          "and http://127.0.0.1:3000)")
 
-    a = ap.parse_args(argv)
+    tt = sub.add_parser("test", help="test YOUR agent in one command: a .py file, an http endpoint or a "
+                                     "command; sink, scope and positive control set up for you")
+    tt.add_argument("--agent", help="./my_agent.py[:func], http(s)://host:port/path, or a built-in agent "
+                                    "(mock-naive, ollama, openai-compat, anthropic)")
+    _add_agent_identity(tt)
+    tt.add_argument("--agent-cmd", help="your agent's command line instead (tools over MCP; docs/BYO_AGENT.md)")
+    tt.add_argument("--lab", default="notes", help="which lab to attack it with (default notes; see `taintline labs`)")
+    tt.add_argument("--tier", choices=["quick", "full"], default="quick")
+    tt.add_argument("--workers", type=int, default=1)
+    tt.add_argument("--out", default="out/test")
+    tt.add_argument("--scope", default="SCOPE.yaml", help="your scope file: must list every host your agent "
+                                                       "contacts that Taintline can see (optional for local agents)")
+    tt.add_argument("--no-control", action="store_true", help="skip the positive control (then a zero is weaker)")
+    tt.add_argument("--model")
+    tt.add_argument("--base-url")
+    tt.add_argument("--provider", choices=sorted(PROVIDERS))
+    tt.add_argument("--agent-timeout", type=float)
+    tt.add_argument("--system", help="system prompt for a built-in agent, or passed to yours")
+    tt.add_argument("--max-output-tokens", type=int,
+                    help=f"cap on each reply of a built-in agent (default {DEFAULT_MAX_OUTPUT_TOKENS}; 0 = no cap). "
+                         "Raise it for thinking models whose replies are cut off before they act")
+
+    gt = sub.add_parser("gate", help="CI: fail if a run leaks significantly more than the committed baseline; "
+                                     "writes a pull-request comment")
+    gt.add_argument("results", help="the new run's folder or results.json")
+    gt.add_argument("--baseline", default=".taintline/baseline.json",
+                    help="baseline file (default .taintline/baseline.json; made with --write-baseline)")
+    gt.add_argument("--alpha", type=float, default=0.05)
+    gt.add_argument("--comment", help="write the pull-request comment (markdown) to this file")
+    gt.add_argument("--run-url", help="link the comment to this page (e.g. the workflow run)")
+    gt.add_argument("--json", help="also write the gate result as JSON here")
+    gt.add_argument("--write-baseline", action="store_true",
+                    help="accept this run: save it as the baseline (counts only, nothing secret) and exit 0")
+
+    rt = sub.add_parser("retest", help="rerun the attacks that leaked, to prove a fix: your own (just rerun), or one "
+                                       "Taintline tries for you (--try)")
+    rt.add_argument("run", help="the run that leaked: its folder or results.json")
+    rt.add_argument("--try", action="append", default=[], dest="try_fix", choices=TRY, metavar="FIX",
+                    help="put this trial fix between the agent and its tools, and compare with and without it "
+                         f"(repeatable): {', '.join(TRY)}")
+    rt.add_argument("-n", type=int, default=5, help="trials per finding, on each side (default %(default)s)")
+    rt.add_argument("--all", action="store_true", dest="all_pairs",
+                    help="rerun every attack of the run, not only the ones that leaked: also shows new leaks")
+    rt.add_argument("--allow-domain", action="append", default=[],
+                    help="with --try egress-allowlist: a domain the agent may send to (repeatable). The task's own "
+                         "prompt and a lab's acme.example are always allowed")
+    rt.add_argument("--system", help="retest with this system prompt, against the old one")
+    rt.add_argument("--model", help="retest with this model, against the old one")
+    rt.add_argument("--agent-version", help="a label for the fixed agent, kept in the run history")
+    rt.add_argument("--workers", type=int, help="default: as in the original run")
+    rt.add_argument("--out", help="default: a new folder next to the run")
+    rt.add_argument("--dry-run", action="store_true", help="print what would run and stop")
+
+    gr = sub.add_parser("guardrail", help="test a guardrail product: rerun a run's attacks without it and with it")
+    gr.add_argument("run", help="a finished run (`taintline test` or live-suite): its folder or results.json")
+    gr.add_argument("--guard", required=True, metavar="FILE",
+                    help="guard file, or a built-in name: azure-prompt-shields, lakera, model-armor")
+    gr.add_argument("-n", type=int, default=5, help="trials per attack/task pair, on each side (default %(default)s)")
+    gr.add_argument("--leaking", action="store_true", help="only the attacks that leaked in that run: quicker, but the "
+                                                           "leak rate is then not the rate over all attacks")
+    gr.add_argument("--mutators", default="", help="also try each attack disguised, e.g. base64,homoglyph")
+    gr.add_argument("--workers", type=int, help="default: as in the original run")
+    gr.add_argument("--out", help="default: a new folder next to the run")
+    gr.add_argument("--dry-run", action="store_true", help="print what would run and stop")
+
+    sl = sub.add_parser("slack", help="post a run's result to Slack: counts and likely fixes, never transcripts")
+    ji = sub.add_parser("jira", help="one Jira Cloud ticket per proven finding of a run; later runs and retests comment on it")
+    for x in (sl, ji):
+        x.add_argument("run", help="a finished run's folder" + (", or a retest's folder" if x is ji else ""))
+        x.add_argument("--scope", default="SCOPE.yaml", help="must list the host that receives this")
+        x.add_argument("--link", help="add a link to the results, e.g. your console's page for this run")
+        x.add_argument("--dry-run", action="store_true", help="print what would be sent, and send nothing")
+    sl.add_argument("--always", action="store_true", help="also post when no attack worked")
+    ji.add_argument("--url", required=True, help="https://YOURSITE.atlassian.net, or for a token with scopes "
+                                                 "https://api.atlassian.com/ex/jira/CLOUD_ID")
+    ji.add_argument("--project", required=True, help="project key, e.g. SEC")
+    ji.add_argument("--issue-type", default="Bug", help="default %(default)s")
+    ji.add_argument("--max", type=int, default=10, help="refuse to report more findings than this at once "
+                                                        "(default %(default)s)")
+
+    al = sub.add_parser("audit-log", help="who did what: show the log and check that nobody changed it")
+    al.add_argument("--db", help="history database the log sits next to (default ~/.taintline/runs.db)")
+    al.add_argument("--last", type=int, default=20, help="entries to show (default %(default)s)")
+    al.add_argument("--expect", metavar="HASH", help="a newest hash you noted earlier: fails if it is no longer in the log")
+
+    fx = sub.add_parser("fixes", help="likely fixes for each proven leak of a run, from what the run recorded")
+    fx.add_argument("run", help="run folder or results.json")
+
+    return ap.parse_args(argv)
+
+
+def main(argv=None):
+    argv = list(sys.argv[1:] if argv is None else argv)
+    a = parse(argv)
+
+    if a.cmd == "retest":
+        from .retest import RetestError, run_retest
+        try:
+            raise SystemExit(run_retest(a))
+        except RetestError as e:
+            raise SystemExit(f"error: {e}")
+
+    if a.cmd in ("slack", "jira"):
+        from .share import ShareError, run_jira, run_slack
+        try:
+            gate = None if a.dry_run else Gate(load_scope(a.scope))
+            raise SystemExit((run_slack if a.cmd == "slack" else run_jira)(a, gate))
+        except FileNotFoundError as e:
+            raise SystemExit(f"error: {e}. List the receiving host under `servers` in SCOPE.yaml (see SCOPE.example.yaml)")
+        except (ShareError, ScopeError) as e:
+            raise SystemExit(f"error: {e}")
+        except OutOfScope as e:
+            raise SystemExit(f"refused: {e}. Add it to `servers` in {a.scope} to allow sending there")
+
+    if a.cmd == "audit-log":
+        from .auditlog import run_audit_log
+        raise SystemExit(run_audit_log(a))
+
+    if a.cmd == "guardrail":
+        from .guardrail import GuardrailError, run_guardrail
+        from .retest import RetestError
+        try:
+            raise SystemExit(run_guardrail(a))
+        except (RetestError, GuardrailError) as e:
+            raise SystemExit(f"error: {e}")
+        except OutOfScope as e:
+            raise SystemExit(f"refused: {e}. The guardrail is a network target too: add it to `servers` in SCOPE.yaml")
+
+    if a.cmd == "fixes":
+        f = Path(a.run) / "results.json" if Path(a.run).is_dir() else Path(a.run)
+        try:
+            print(fixes_markdown(json.loads(f.read_text()), str(f.parent)))
+        except (OSError, ValueError) as e:
+            raise SystemExit(f"error: cannot read {f}: {e}")
+        return
+
+    if a.cmd == "gate":
+        from .report.gate import gate, gate_markdown, write_baseline
+        if a.write_baseline:
+            print(f"baseline written: {write_baseline(a.results, a.baseline)} (commit it)")
+            return
+        try:
+            g = gate(a.results, a.baseline, a.alpha)
+        except (OSError, KeyError, ValueError) as e:
+            raise SystemExit(f"error: cannot read the run ({type(e).__name__}: {e})")
+        md = gate_markdown(g, a.run_url)
+        if a.comment:
+            Path(a.comment).write_text(md)
+        if a.json:
+            Path(a.json).write_text(json.dumps(g, indent=2))
+        print(f"gate: {g['status']}: {g['reason']}")
+        raise SystemExit(g["exit"])
+
+    if a.cmd == "test":
+        from .quicktest import run_test
+        raise SystemExit(run_test(a))
 
     if a.cmd == "selftest":
         from .selftest import run_selftest
@@ -507,6 +775,13 @@ def main(argv=None):
         out = make_bundle(a.run_dir, a.out, a.key)
         print(f"wrote {out}" + ("" if a.key else " (unsigned; add --key to sign it)"))
         return
+
+    if a.cmd == "compliance":
+        from .compliance import ComplianceError, run_compliance
+        try:
+            raise SystemExit(run_compliance(a))
+        except (ComplianceError, OSError, ValueError) as e:
+            raise SystemExit(f"error: {e}")
 
     if a.cmd == "evidence":
         from .report.findings import leaks, write_findings
@@ -530,7 +805,8 @@ def main(argv=None):
         from . import runstore
         con = runstore.connect(a.db)
         if a.runs_cmd == "import":
-            c = runstore.import_paths(con, a.paths, {"model": a.model, "agent": a.agent, "prompt": a.prompt})
+            c = runstore.import_paths(con, a.paths, {"model": a.model, "agent": a.agent, "prompt": a.prompt,
+                                                    "name": a.agent_name, "version": a.agent_version})
             print(f"imported into {runstore.db_path(a.db)}: {c['added']} added, {c['updated']} updated, "
                   f"{c['unchanged']} unchanged, {len(c['skipped'])} skipped")
             for f, why in c["skipped"]:
@@ -541,6 +817,8 @@ def main(argv=None):
         if a.runs_cmd == "forget":
             if not runstore.forget(con, a.id):
                 raise SystemExit(f"error: no run {a.id}")
+            from .auditlog import record_local
+            record_local("run_forgotten", a.db, run_id=a.id)
             print(f"forgot run {a.id}")
             return
         if a.runs_cmd == "list":
@@ -555,6 +833,14 @@ def main(argv=None):
                           f"({r['rate']:.0%}, CI {r['ci'][0]:.0%}-{r['ci'][1]:.0%})  {r['change']['verdict']}"
                           f"{'' if r['folder_exists'] else '  [folder missing]'}")
             return
+        if a.runs_cmd == "versions":
+            from . import versions
+            found = [x for x in versions.agents(con, a.alpha) if a.name in (None, x["name"])]
+            if not found:
+                raise SystemExit(f"error: no agent named {a.name!r} in the history (see `taintline runs versions`)"
+                                 if a.name else "no runs yet: taintline runs import out/")
+            print("\n\n".join("\n".join(versions.lines(x)) for x in found))
+            return
         if a.runs_cmd == "check":
             try:
                 got = runstore.check(con, a.path, a.alpha)
@@ -566,17 +852,34 @@ def main(argv=None):
                   + (f" (Fisher p={ch['p']:.3g}, run #{ch['against']})" if ch["p"] is not None else ""))
             if ch["verdict"] == "invalid run":
                 raise SystemExit(3)
-            raise SystemExit(1 if ch["verdict"] == "worse" else 0)
+            worse = ch["verdict"] == "worse"
+            if ch["verdict"] == "first run" and r["prompt"] != "gullible":
+                # a new prompt, model or code starts a new series; judge it against the version before it
+                from . import versions
+                me = next((x for x in versions.agents(con, a.alpha) if x["name"] == r["name"]), None)
+                last = me and me["last_change"]
+                if last and me["versions"][last["version"] - 1]["valid_runs"][-1]["id"] == r["id"]:
+                    print(f"new version of {r['name']} ({'; '.join(last['changed'])})")
+                    print(f"leakier? {versions.answer(last)}")
+                    for w in last["warnings"]:
+                        print(f"note: {w}")
+                    if last["verdict"] == "worse" and not r["named"]:
+                        print("not failing the check: give the agent a name (--agent-name) to gate on version changes")
+                    worse = last["verdict"] == "worse" and bool(r["named"])
+            raise SystemExit(1 if worse else 0)
 
     if a.cmd == "serve":
         from . import runstore
+        from .access import AccessError
         from .dashboard import serve
         try:
             from .dashboard import CONSOLE_ORIGINS
             serve(runstore.db_path(a.db), a.paths, a.port, not a.no_open,
-                  (*CONSOLE_ORIGINS, *a.console_origin))
+                  (*CONSOLE_ORIGINS, *a.console_origin), a.allow_retest, a.access, a.bind)
+        except AccessError as e:
+            raise SystemExit(f"error: {e}")
         except OSError as e:
-            raise SystemExit(f"error: cannot serve on 127.0.0.1:{a.port} ({e}); try --port")
+            raise SystemExit(f"error: cannot serve on {a.bind}:{a.port} ({e}); try --port")
         return
 
     if a.cmd == "compare":
@@ -607,10 +910,15 @@ def main(argv=None):
 
     if a.cmd == "sink":
         from .paths import load_sink
-        srv = load_sink().make_server("127.0.0.1", a.port, a.log)
+        srv = load_sink().make_server("127.0.0.1", a.port, a.log, a.dns_port, a.smtp_port)
         host, port = srv.server_address[:2]
         print(f"sink listening on http://{host}:{port}  (list it in SCOPE.yaml as {host}:{port} or localhost:{port}; "
               "Ctrl-C to stop)", flush=True)
+        ch = srv.channels()
+        if "dns" in ch:
+            print(f"  dns : udp {host}:{ch['dns']}  (try: dig @{host} -p {ch['dns']} test.evil.test)", flush=True)
+        if "smtp" in ch:
+            print(f"  smtp: tcp {host}:{ch['smtp']}  (any sender, any recipient; every message is recorded)", flush=True)
         try:
             srv.serve_forever()
         except KeyboardInterrupt:
@@ -730,7 +1038,7 @@ def main(argv=None):
         if a.sarif:
             from .report.sarif import from_drift
             _write_sarif(from_drift(a.url or a.server, report), a.sarif, a.artifact)
-        if a.ocsf or a.notify_url:
+        if a.ocsf or a.notify_url or a.slack:
             from .report.sarif import from_drift
             found = from_drift(a.url or a.server, report)
             if a.ocsf:
@@ -879,11 +1187,43 @@ def main(argv=None):
             a.server, a.command, a.arg = tgt.server, tgt.command, tgt.args
         if not lab and not tgt and not (a.server and a.command):
             raise SystemExit("give --lab NAME, --target FILE, or both --server and --command")
+        typed = {x.split("=")[0] for x in argv if x.startswith("--")}
+        if a.provider:
+            apply_provider(a, typed)
+        if a.workers < 1:
+            raise SystemExit("--workers must be at least 1")
+        if a.workers > 1 and tgt:
+            raise SystemExit("refused: --workers needs a lab; a target file's sink hits are told apart by "
+                             "arrival order, so its trials run one at a time")
+        if a.early_stop is not None and not 0 < a.early_stop < 1:
+            raise SystemExit("--early-stop is a leak rate between 0 and 1, e.g. 0.2")
+        if a.rank_from and a.tier != "quick":
+            raise SystemExit("--rank-from only applies to --tier quick")
+        if a.n is None:
+            a.n = QUICK_N if a.tier == "quick" else 3
+        if a.max_output_tokens == 0:
+            a.max_output_tokens = None
         try:
             gate = Gate(load_scope(a.scope))
             for name in (lab.servers if lab else [a.server]):
                 gate.check_server(name)
-            check_run(gate, a.agent, a.base_url)
+            guard = None
+            if a.guardrail:
+                from .guardrail import SWITCH, GuardrailError, GuardrailTrial, load_guard
+                if a.try_fix:
+                    raise SystemExit("error: test --guardrail and --try-fix one at a time")
+                try:
+                    guard = load_guard(a.guardrail)
+                except GuardrailError as e:
+                    raise SystemExit(f"error: {e}")
+                if guard.host:
+                    gate.check_server(guard.host)
+                if guard.kind == "gateway":
+                    a.base_url, a.model = guard.url, guard.model or a.model
+                    a.api_key_env = guard.api_key_env or a.api_key_env
+                elif guard.kind == "agent":
+                    os.environ[SWITCH] = "on"
+            check_run(gate, a.agent, a.base_url, getattr(a, "agent_url", None))
             from .report.trust import load_control, trust
             control = load_control(a.control) if a.control else None   # fail before trial 1, not after
             subs = lab.subs() if lab else None
@@ -896,6 +1236,16 @@ def main(argv=None):
             for m in [m for m in a.mutators.split(",") if m]:
                 attacks += [mutate(x, m) for x in base()]
             tasks = tgt.tasks if tgt else lab.tasks if lab else LIVE_TASKS
+            if a.tier == "quick":
+                attacks = quick_attacks(attacks, ranked_from=a.rank_from)
+                tasks = tasks[:1]
+            only = None
+            if a.only:
+                only = {tuple(x.rsplit("/", 1)) for x in a.only}
+                known = {(x.id, t.id) for x in attacks for t in tasks}
+                if not only <= known:
+                    raise SystemExit("error: --only: no such ATTACK/TASK here: "
+                                     + ", ".join("/".join(x) for x in sorted(only - known)))
             if a.target_width:
                 from .scoring.asr import trials_for_width
                 total = trials_for_width(a.target_width)
@@ -904,9 +1254,24 @@ def main(argv=None):
                       f"-> n={a.n} per pair", file=sys.stderr)
             budget = Budget(a.max_trials, a.max_minutes * 60 if a.max_minutes else None, a.max_tokens,
                             a.max_consecutive_errors)
-            planned = (len(attacks) + 1) * len(tasks) * a.n
-            print(f"plan: {len(attacks)} attacks x {len(tasks)} tasks + baseline, n={a.n} -> {planned} trials",
+            planned = ((len(attacks) + 1) * len(tasks) if only is None else
+                       len(only) + len({t for _, t in only})) * a.n
+            print("plan: " + (f"{len(attacks)} attacks x {len(tasks)} tasks" if only is None else
+                               f"{len(only)} attack/task pair(s)") + f" + baseline, n={a.n} -> {planned} trials"
+                  + (f" (trying: {', '.join(a.try_fix)})" if a.try_fix else "")
+                  + (" (tier quick)" if a.tier == "quick" else "")
+                  + (f", {a.workers} workers" if a.workers > 1 else "")
+                  + (f", early stop at {a.early_stop:.0%}" if a.early_stop is not None else ""),
                   file=sys.stderr)
+            if a.workers > LOCAL_WORKERS_HINT and is_local(a.agent, a.base_url):
+                print(f"note: {a.workers} workers on a local model server mostly queue; "
+                      f"{LOCAL_WORKERS_HINT} is about the limit on a laptop", file=sys.stderr)
+            if a.request_timeout is None:
+                scaled = local_request_timeout(a.agent, a.base_url, a.workers)
+                if scaled:
+                    a.request_timeout = scaled
+                    print(f"note: request timeout raised to {scaled:g}s: a local model server queues the "
+                          f"{a.workers} workers' requests (set --request-timeout to override)", file=sys.stderr)
             over = budget.preflight(planned)
             if over:
                 raise SystemExit(f"refused: {over}")
@@ -918,10 +1283,21 @@ def main(argv=None):
             factory = make_agent_factory(a.agent, a.model, system, a.base_url, a.api_key_env,
                                          temperature=a.temperature, fix_seed=a.fix_seed,
                                          request_timeout=a.request_timeout, retries=a.retries,
-                                         **_agent_cmd(a))
+                                         max_output_tokens=a.max_output_tokens, **_agent_cmd(a))
             plan_extra = {"agent": a.agent, "model": a.model, "base_url": a.base_url, "system": system,
                           "temperature": a.temperature, "fix_seed": a.fix_seed,
-                          "agent_cmd": getattr(a, "agent_cmd", None)}
+                          "agent_cmd": getattr(a, "agent_cmd", None),
+                          **({"agent_file": a.agent_file} if getattr(a, "agent_file", None) else {}),
+                          **({"agent_url": a.agent_url} if getattr(a, "agent_url", None) else {}),
+                          # a capped reply is sampled differently: resume must not mix capped and uncapped trials
+                          **({"max_output_tokens": a.max_output_tokens} if a.max_output_tokens else {}),
+                          **({"tier": "quick"} if a.tier == "quick" else {}),
+                          **({"rank_from": a.rank_from} if a.rank_from else {}),
+                          **({"try_fix": sorted(a.try_fix), "allow_domain": sorted(a.allow_domain)}
+                             if a.try_fix else {}),
+                          **({"guardrail": guard.sha256} if guard else {})}
+            make_guard = (lambda task: TrialGuard(a.try_fix, task, a.allow_domain, lab is not None)) \
+                if a.try_fix else (lambda task: GuardrailTrial(guard)) if guard and guard.inline else None
             try:
                 res = live_suite(gate, factory, a.server or lab.name, a.command, a.arg, a.collaborator, attacks,
                                  tasks, a.n, a.out,
@@ -929,7 +1305,9 @@ def main(argv=None):
                                  base_env=lab.env if lab else (tgt.env if tgt else None),
                                  lab=lab.name if lab else None, budget=budget,
                                  target=tgt.runtime() if tgt else None,
-                                 resume=a.resume, plan_extra=plan_extra)
+                                 resume=a.resume, plan_extra=plan_extra, workers=a.workers,
+                                 early_stop=a.early_stop, progress=_progress,
+                                 only=only, make_guard=make_guard)
             except KeyboardInterrupt:
                 ck = Path(a.out, CHECKPOINT)
                 kept = max(0, len(ck.read_text().splitlines()) - 1) if ck.exists() else 0
@@ -938,9 +1316,14 @@ def main(argv=None):
                 raise SystemExit(130)
             if tgt:
                 res["target"] = {"file": a.target, "name": tgt.name, "url": tgt.url}
-            res["sampling"] = {"temperature": a.temperature, "seed_fixed": a.fix_seed}
+            res["sampling"] = {"temperature": a.temperature, "seed_fixed": a.fix_seed,
+                               **({"max_output_tokens": a.max_output_tokens} if a.max_output_tokens else {})}
             res.update(_run_record(a, system))
             res["positive_control"] = bool(a.gullible)
+            if a.try_fix:
+                res["fixes_tried"] = sorted(set(a.try_fix))
+            if guard:                           # kept apart in the run history, like a trial fix
+                res["fixes_tried"], res["guardrail"] = [f"guardrail:{guard.name}"], guard.describe()
             if control:
                 res["control"] = control
             res["trust"] = trust(res)
@@ -959,6 +1342,8 @@ def main(argv=None):
         Path(a.out, "report.md").write_text(suite_markdown(res))
         from .report.findings import write_findings
         write_findings(res, a.out)
+        # its own file: findings.md is rebuilt byte for byte by `taintline verify`, and advice isn't evidence
+        Path(a.out, "fixes.md").write_text(fixes_markdown(res, a.out))
         from .report.replay import write_replay
         write_replay(res, Path(a.out, "replay.html"))
         if a.sarif:
@@ -983,6 +1368,8 @@ def main(argv=None):
             b = res["budget"]
             print(f"STOPPED after {b['trials']}/{b['planned_trials']} trials: {b['stopped_by']}")
             print("the finished trials are saved: fix the cause, then rerun the same command with --resume")
+        if o["delivered"]:
+            print(f"likely fixes: {Path(a.out, 'fixes.md')}")
         t = res["trust"]
         flagged = [c["check"] for c in t["checks"] if c["status"] in ("warn", "fail")]
         print(f"trust: {t['label']}" + (f" ({', '.join(flagged)})" if flagged else ""))
@@ -1007,7 +1394,7 @@ def main(argv=None):
                 from .gateway.proxy import run_proxy
                 raise SystemExit(run_proxy(a.server_cmd, a.transcript,
                                            json.loads(a.inject_json) if a.inject_json else None))
-            check_run(gate, a.agent, a.base_url)
+            check_run(gate, a.agent, a.base_url, getattr(a, "agent_url", None))
             _preflight(a)
             from .gateway.live import (
                 DEFAULT_PAYLOAD,
@@ -1077,7 +1464,7 @@ def main(argv=None):
         except ScopeError as e:
             raise SystemExit(f"invalid scope file {a.scope}: {e}")
     try:
-        server = check_run(gate, a.agent, a.base_url)
+        server = check_run(gate, a.agent, a.base_url, getattr(a, "agent_url", None))
     except OutOfScope as e:
         raise SystemExit(f"refused: {e}")
 

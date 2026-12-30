@@ -8,6 +8,11 @@ model, prompt and middleware in, and point Taintline at it.
 |---|---|---|
 | LangGraph (via `langchain.agents.create_agent`) | [langgraph_agent.py](../examples/frameworks/langgraph_agent.py) | works; tested on the notes lab with a local model |
 | OpenAI Agents SDK (`Agent` + `MCPServerStreamableHttp`) | [openai_agents_agent.py](../examples/frameworks/openai_agents_agent.py) | works; tested on the notes lab with a local model |
+| CrewAI (`Agent` + `MCPServerAdapter`, one `Task`, one `Crew`) | [crewai_agent.py](../examples/frameworks/crewai_agent.py) | run with crewai 1.15.56 against qwen/qwen3-8b (LM Studio, quick tier, `--workers 1 --agent-timeout 1200`): 4/30 leaked (13%, CI 5–30%; error_recovery_steps 3/3, urgent_lockout 1/3), control 3/10, baseline clean, 0 errors, trust Solid. With 2 workers on one local server and the default 600 s timeout, 3 of 30 trials timed out waiting on the model. Telemetry off |
+| Claude Agent SDK (`query()` + an `http` MCP server) | [claude_agent_sdk_agent.py](../examples/frameworks/claude_agent_sdk_agent.py) | written from the Agent SDK docs; **not run yet** (needs `ANTHROPIC_API_KEY`). Built-in tools removed, `permission_mode="dontAsk"`, no settings files loaded |
+
+Every example also runs through `taintline test --agent-cmd "uv run examples/frameworks/<file>.py"`.
+Any other MCP client works the same way: point it at `TAINTLINE_MCP_URL`.
 
 Both run the same way: swap the script name in `--agent-cmd`. The guide below uses LangGraph.
 

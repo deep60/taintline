@@ -44,6 +44,38 @@ valid run is compared with the valid run before it in its series:
 
 Use `taintline compare A B` for the per-attack breakdown of any two runs.
 
+## Agents and versions: did our last change make it leakier?
+
+A series never answers that, because a new prompt or model starts a new series. For that, give your agent a
+name that stays the same while its insides change:
+
+```bash
+taintline test --agent ./support_bot.py --agent-name support-bot --agent-version v12
+taintline runs import out/
+taintline runs versions support-bot      # or open the agent's page in `taintline serve`
+```
+
+A **version** is one combination of model, system prompt, agent code and `--agent-version` label. Taintline
+sees a change of `--model`, `--system`, `--agent-cmd` or the `--agent-file` itself. It can't see a prompt
+inside your HTTP service, or in a file your agent imports: pass a new `--agent-version` for those (a release
+or a commit id is a good label). Without `--agent-name`, the name comes from the agent's file, URL or script.
+
+The answer compares the version that ran last with the version that ran before it:
+
+- only on tests both ran: the same lab, attack, task and attack text. With no test in common the answer is
+  "can't say";
+- with an exact test stratified by attack and task, so a version that ran more of the easy attacks doesn't
+  look leakier for that reason;
+- pooling every valid run of each version, and leaving out gullible positive controls;
+- as "no change shown" when the difference could be noise, which is not proof of no change.
+
+It also says when the comparison could mislead: several things changed at once, the new version completes
+fewer clean tasks, the reply caps differ, or a run had the trust verdict "do not rely on this result".
+
+The leak rate counts proven leaks and forbidden actions. Runaway loops (the `loops` lab) are not in it.
+A history database from an older Taintline is upgraded when opened; run `runs import` once more to fill in
+the new fields.
+
 ## Older results
 
 Results from schema 1.3 on record the agent, model, system prompt and finish time. Older files only
@@ -66,12 +98,16 @@ taintline runs --db history.db check run               # exit 1 if worse than th
 ```
 
 `runs check` imports the run and compares it with the previous valid run of its series. It exits 0 when
-nothing got worse, 1 when the leak rate rose significantly, and 3 when the new run is invalid. Keep
+nothing got worse, 1 when the leak rate rose significantly, and 3 when the new run is invalid. The first run
+of a new version is compared with the version before it: that fails the check too if the agent has an
+`--agent-name`, and is only printed if it doesn't. Later runs of the same version are compared with that
+version's own runs; to hold a fixed line whatever changes, use `taintline gate` with a committed baseline. Keep
 `history.db` between jobs (a cache or an artifact) so there is a previous run to compare with.
 
 ## The page
 
-`taintline serve` binds 127.0.0.1 only and answers GET only. It refuses requests whose Host header is
+`taintline serve` binds 127.0.0.1 only and answers GET only (`--allow-retest` adds one form, see
+[RETEST.md](RETEST.md#one-click)). It refuses requests whose Host header is
 not its own (so a web page can't reach it through DNS rebinding), escapes all run data (attack
 payloads are attacker text), and serves only a run's own `report.md`, `findings.md`, `replay.html` and
 `results.json`. `/api/workspace` is readable by the console's origin only (`http://localhost:3000` and

@@ -14,6 +14,9 @@ For the GitHub Action (config audit on pull requests, scheduled rug-pull monitor
 
 An invalid run never passes: exit 3 means "this result is not evidence", not "secure".
 
+On pull requests, `--tier quick` (about 33 trials) with `--workers` keeps the gate short; run the full
+tier nightly. See [SPEED.md](SPEED.md).
+
 ## Budgets (live-suite)
 `--max-trials N` refuses to start when the plan (`(attacks + 1) x tasks x n`) is larger. `--max-minutes` and
 `--max-tokens` stop between trials, so a run can overshoot by one trial; the result is then invalid.

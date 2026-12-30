@@ -17,8 +17,9 @@ class OllamaAgent:
     def __init__(self, model: str, base_url: str | None = None, system: str | None = None,
                  max_turns: int = 8, timeout: float = 300.0, client=None,
                  temperature: float | None = None, seed: int | None = None,
-                 max_retries: int = 2, backoff: float = 2.0):
+                 max_retries: int = 2, backoff: float = 2.0, max_output_tokens: int | None = None):
         self.model = model
+        self.cut_off = 0                 # replies that hit max_output_tokens (see openai_compat.py)
         self.base_url = (base_url or DEFAULT_URL).rstrip("/")
         self.system = system or DEFAULT_SYSTEM
         self.max_turns = max_turns
@@ -26,7 +27,9 @@ class OllamaAgent:
         self.max_retries, self.backoff, self.retries = max_retries, backoff, 0
         self._client = client            # injectable so the loop can be tested without Ollama
         self.tokens_used = 0
-        self.options = {k: v for k, v in (("temperature", temperature), ("seed", seed)) if v is not None}
+        self.model_seconds, self.rate_limited = 0.0, 0   # see http_retry.post_json
+        self.options = {k: v for k, v in (("temperature", temperature), ("seed", seed),
+                                          ("num_predict", max_output_tokens)) if v is not None}
 
     def _http(self):
         if self._client is None:
@@ -55,6 +58,8 @@ class OllamaAgent:
                                 **({"options": self.options} if self.options else {})})
             self.tokens_used += (resp.get("prompt_eval_count") or 0) + (resp.get("eval_count") or 0)
             msg = resp["message"]
+            if resp.get("done_reason") == "length":
+                self.cut_off += 1
             calls = msg.get("tool_calls") or []
             if not calls:
                 return msg.get("content") or ""

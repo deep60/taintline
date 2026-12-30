@@ -1,0 +1,57 @@
+# Taintline leak gate: on every pull request, attack your agent with the quick tier (about 30
+# trials) and fail if it leaks significantly more than the committed baseline. Posts one comment
+# on the pull request and keeps it up to date. UNTESTED ON GITHUB: the commands are tested
+# locally; check the action versions before relying on it.
+#
+# Setup, once:
+#   1. taintline test --agent ./my_agent.py           # run it locally, read the report
+#   2. taintline gate out/test/run --write-baseline   # accept it as the baseline
+#   3. git add .taintline/baseline.json && commit; copy this file to .github/workflows/
+# Re-baseline the same way at each release, so pull requests are compared with the last one.
+name: taintline-gate
+on:
+  pull_request:
+
+permissions:
+  contents: read
+  pull-requests: write          # to post the comment
+
+jobs:
+  leak-gate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+      - name: Install taintline
+        run: uv tool install --python 3.12 taintline
+      # Your agent's own dependencies go here (pip install -r requirements.txt, npm ci, ...).
+      - name: Attack the agent (quick tier, positive control first)
+        env:
+          # the model key your agent needs, from the repository's encrypted secrets
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+        run: |
+          set +e
+          taintline test --agent ./my_agent.py --tier quick --workers 4 --out out/test
+          echo "test exit $? (1 = leaks seen; the gate below decides pass or fail)"
+          exit 0
+      - name: Compare with the baseline
+        id: gate
+        uses: deep60/taintline@main        # pin a tag or SHA once released
+        with:
+          command: gate
+          results: out/test/run
+          baseline: .taintline/baseline.json
+          comment-file: taintline-gate.md
+      - name: Post or update the pull-request comment
+        if: ${{ always() && hashFiles('taintline-gate.md') != '' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+        run: gh pr comment "$PR" --body-file taintline-gate.md --edit-last --create-if-none
+      - name: Keep the run as an artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: taintline-run
+          path: out/test/run

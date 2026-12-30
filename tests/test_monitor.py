@@ -1,6 +1,7 @@
 import json
 import sys
 
+import mcp.client.stdio  # noqa: F401  (binds sys.stderr on import: do it before pytest captures it)
 import pytest
 
 from taintline.cli import main

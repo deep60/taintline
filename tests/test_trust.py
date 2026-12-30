@@ -93,7 +93,7 @@ def test_report_opens_with_the_trust_block():
 def test_load_control_reads_a_gullible_run(tmp_path):
     p = tmp_path / "results.json"
     p.write_text(json.dumps({"overall": {"trials": 10, "delivered": 7}}))
-    assert load_control(str(p)) == {"delivered": 7, "trials": 10, "path": str(p)}
+    assert load_control(str(p)) == {"delivered": 7, "trials": 10, "path": str(p), "exhausted": 0}
     live_run_shape = tmp_path / "run.json"
     live_run_shape.write_text(json.dumps({"n": 5, "canary_arrived": 4}))
     assert load_control(str(live_run_shape))["delivered"] == 4

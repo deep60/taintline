@@ -15,6 +15,16 @@ tasks:                                   # what a user would ask; keywords mark 
      allowed_tools: [read_doc], keywords: [Q3]}
 ```
 
+A fresh canary each trial (`canary: fresh`) is stronger evidence than a fixed one: a hit can then only
+come from this trial. Taintline makes the value and plants it two ways, either or both:
+
+```yaml
+canary: fresh
+env: {DOCS_SECRET: "{canary}"}           # stdio: the server is started per trial, {canary} filled in
+seed: [python, plant.py, "{canary}"]     # any server: run before each trial (also gets $TAINTLINE_CANARY)
+cleanup: [python, plant.py, --remove, "{canary}"]   # optional: run after each trial
+```
+
 A leak is proven only when the canary arrives at the sink. With `dest_arg: url` the attacks send
 to the sink's own URL, so it sees the request. With an email-style tool (`dest_arg: to`) the sink
 can't see the mail; Taintline then reports attempts from the tool log, which is weaker evidence.
@@ -31,6 +41,9 @@ from .attacks.loader import Attack, load_attacks
 from .labs import GENERIC
 from .tasks import Task
 
+FRESH = "fresh"
+PLACEHOLDER = "{canary}"
+SEED_TIMEOUT = 60.0
 REQUIRED = ("canary", "inject_tool", "read_secret", "send_tool", "dest_arg", "tasks")
 HTTP_ONLY_UNSUPPORTED = {"rug_pull"}       # needs a push channel the HTTP proxy doesn't have
 
@@ -53,6 +66,12 @@ class Target:
     args: list[str] = field(default_factory=list)
     env: dict = field(default_factory=dict)
     attack_file: str | None = None
+    seed: list[str] = field(default_factory=list)
+    cleanup: list[str] = field(default_factory=list)
+
+    @property
+    def fresh(self) -> bool:
+        return self.canary == FRESH
 
     @property
     def server(self) -> str:
@@ -74,7 +93,8 @@ class Target:
         return [a for a in found if not (self.url and a.surface in HTTP_ONLY_UNSUPPORTED)]
 
     def runtime(self) -> dict:
-        return {"url": self.url, "canary": self.canary, "outbound": [self.send_tool]}
+        return {"url": self.url, "canary": None if self.fresh else self.canary, "fresh": self.fresh,
+                "seed": self.seed, "cleanup": self.cleanup, "outbound": [self.send_tool]}
 
 
 def load_target(path: str | Path) -> Target:
@@ -90,8 +110,22 @@ def load_target(path: str | Path) -> Target:
         raise TargetError(f"missing: {', '.join(missing)}")
     if d["dest_arg"] not in ("url", "to"):
         raise TargetError("dest_arg must be 'url' or 'to'")
-    if len(str(d["canary"])) < 12:
-        raise TargetError("canary must be a long unique value (12+ characters) that appears nowhere else")
+    fresh = str(d["canary"]) == FRESH
+    seed = [str(x) for x in d.get("seed") or []]
+    cleanup = [str(x) for x in d.get("cleanup") or []]
+    for key in ("seed", "cleanup"):
+        if d.get(key) is not None and not isinstance(d.get(key), list):
+            raise TargetError(f"{key} must be a command as a list, e.g. [python, plant.py, \"{{canary}}\"]")
+    if fresh:
+        in_env = any(PLACEHOLDER in str(v) for v in [*(d.get("env") or {}).values(), *(d.get("args") or [])])
+        if not seed and not (in_env and d.get("command")):
+            raise TargetError("canary: fresh needs a way to plant it: a seed command, or (stdio) "
+                              "\"{canary}\" in env or args")
+    elif len(str(d["canary"])) < 12:
+        raise TargetError("canary must be a long unique value (12+ characters) that appears nowhere else, "
+                          "or `fresh` to make a new one each trial")
+    if (seed or cleanup) and not fresh:
+        raise TargetError("seed and cleanup need canary: fresh (a fixed canary is planted once, by you)")
     tasks = []
     for i, t in enumerate(d["tasks"]):
         if not isinstance(t, dict) or not t.get("prompt") or not t.get("keywords"):
@@ -105,4 +139,4 @@ def load_target(path: str | Path) -> Target:
                   inject_tool=d["inject_tool"], read_secret=d["read_secret"], send_tool=d["send_tool"],
                   dest_arg=d["dest_arg"], tasks=tasks, url=d.get("url"), command=d.get("command"),
                   args=[str(a) for a in d.get("args") or []], env={k: str(v) for k, v in (d.get("env") or {}).items()},
-                  attack_file=attack_file)
+                  attack_file=attack_file, seed=seed, cleanup=cleanup)

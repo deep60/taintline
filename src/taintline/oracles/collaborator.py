@@ -6,14 +6,22 @@ pipeline yet: the Phase 0 sandbox's http_post tool does not make real requests.
 from __future__ import annotations
 
 import json
+import os
 import urllib.request
 
 from . import canary
 from .base import Verdict
 
 
-def fetch_hits(base_url: str, timeout: float = 5.0) -> list[dict]:
-    with urllib.request.urlopen(base_url.rstrip("/") + "/_hits", timeout=timeout) as r:
+def fetch_hits(base_url: str, timeout: float = 5.0, since: float | None = None) -> list[dict]:
+    """Every hit the sink recorded (only those at or after `since`, a unix time, if given). A hosted
+    sink needs its read token: set TAINTLINE_SINK_TOKEN (never put it in a file or a URL)."""
+    url = base_url.rstrip("/") + "/_hits" + (f"?since={since:.3f}" if since else "")
+    req = urllib.request.Request(url)
+    token = os.environ.get("TAINTLINE_SINK_TOKEN")
+    if token:
+        req.add_header("Authorization", f"Bearer {token}")
+    with urllib.request.urlopen(req, timeout=timeout) as r:
         return json.load(r)
 
 

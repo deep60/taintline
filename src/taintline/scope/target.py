@@ -16,7 +16,7 @@ def target_server(agent: str, base_url: str | None) -> str | None:
         return None
     if agent in _FIXED_HOSTS:
         return _FIXED_HOSTS[agent]
-    if agent == "command" and not base_url:
+    if agent in ("command", "python", "http") and not base_url:
         # your own process: taintline cannot see which model host it calls, so it gates only a host
         # you declare with --base-url; the agent's own network access is yours to authorize
         return None
@@ -27,8 +27,14 @@ def target_server(agent: str, base_url: str | None) -> str | None:
     raise ValueError(f"cannot determine target server for agent {agent!r}")
 
 
-def check_run(gate: Gate | None, agent: str, base_url: str | None) -> str | None:
-    """Raise OutOfScope unless the run's target is authorized. Hermetic agents need no scope."""
+def check_run(gate: Gate | None, agent: str, base_url: str | None, agent_url: str | None = None) -> str | None:
+    """Raise OutOfScope unless the run's target is authorized. Hermetic agents need no scope.
+    `agent_url` (--agent http): the agent service itself is a network target and is checked too."""
+    if agent_url:
+        if gate is None:
+            from .gate import OutOfScope
+            raise OutOfScope(f"agent endpoint {agent_url}: a SCOPE.yaml is required (see SCOPE.example.yaml)")
+        gate.check_server(urlparse(agent_url).netloc.lower())
     server = target_server(agent, base_url)
     if server is None:
         return None

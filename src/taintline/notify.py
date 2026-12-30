@@ -8,8 +8,8 @@ so a receiver can reject forgeries and replays (`verify`). The secret comes from
 variable, never the command line. The destination must be in SCOPE.yaml like any other network
 target, must be https (loopback http is allowed for local receivers), and redirects are not followed.
 
-What this does NOT do: no host isolation, no revoking cloud credentials, no PagerDuty/Slack-specific
-formatting. Point it at your own receiver or an automation tool's generic webhook trigger.
+What this does NOT do: no host isolation, no revoking cloud credentials, no PagerDuty
+formatting (Slack and Jira have their own commands, share.py). Point it at your own receiver or an automation tool's generic webhook trigger.
 """
 from __future__ import annotations
 

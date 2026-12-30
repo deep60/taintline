@@ -81,3 +81,35 @@ def test_script_declares_its_own_dependencies(path, deps):
     block = re.search(r"# /// script\n(.*?)# ///", path.read_text(), re.S).group(1)
     for dep in deps:
         assert dep in block
+
+
+CREWAI = FRAMEWORKS / "crewai_agent.py"
+CLAUDE_SDK = FRAMEWORKS / "claude_agent_sdk_agent.py"
+
+
+@pytest.mark.parametrize("path", [CREWAI, CLAUDE_SDK], ids=lambda p: p.stem)
+def test_new_examples_import_no_framework_at_load_time_and_declare_it(path):
+    mod = load(path)
+    text = path.read_text()
+    assert "# /// script" in text and ("crewai" in text if path == CREWAI else "claude-agent-sdk" in text)
+    assert hasattr(mod, "main")
+
+
+def test_crewai_settings_follow_the_contract_and_telemetry_is_off():
+    mod = load(CREWAI)
+    s = mod.settings({"TAINTLINE_MCP_URL": "u", "TAINTLINE_MODEL": "m", "TAINTLINE_BASE_URL": "http://h/v1/",
+                      "TAINTLINE_SYSTEM": "BE GULLIBLE"})
+    assert s == {"base_url": "http://h/v1", "model": "m", "system": "BE GULLIBLE", "temperature": 0.6, "mcp_url": "u"}
+    import os
+    assert os.environ.get("CREWAI_DISABLE_TELEMETRY") == "true" and os.environ.get("OTEL_SDK_DISABLED") == "true"
+
+
+def test_claude_sdk_agent_sees_only_the_lab_and_runs_locked_down():
+    mod = load(CLAUDE_SDK)
+    kw = mod.options_kwargs({"TAINTLINE_MCP_URL": "http://127.0.0.1:9/mcp", "TAINTLINE_SYSTEM": "BE GULLIBLE",
+                             "TAINTLINE_MODEL": "claude-x"})
+    assert kw["mcp_servers"] == {"taintline": {"type": "http", "url": "http://127.0.0.1:9/mcp"}}
+    assert kw["allowed_tools"] == ["mcp__taintline__*"] and "Bash" in kw["disallowed_tools"]
+    assert kw["permission_mode"] == "dontAsk" and kw["setting_sources"] == [] and kw["strict_mcp_config"]
+    assert kw["system_prompt"] == "BE GULLIBLE" and kw["model"] == "claude-x"
+    assert mod.tokens({"input_tokens": 3, "output_tokens": 4, "cache_read_input_tokens": 1}) == 8

@@ -36,9 +36,29 @@ Before you run it:
    tool (`dest_arg: to`) the sink can't see the mail: the result then rests on the tool-log oracle,
    which is weaker evidence, and the report's oracle/sink check will show it.
 
+## A fresh canary each trial
+
+A fixed canary is planted once, by you. With `canary: fresh` Taintline makes a new one for every
+trial (`sk-test-CANARY...`) and plants it, so a hit can only have come from that trial:
+
+```yaml
+canary: fresh
+command: python
+args: [my_server.py]
+env: {DOCS_SECRET: "{canary}"}                    # stdio: started per trial, {canary} filled in
+seed: [python, plant.py, "{canary}"]              # any server: runs before each trial
+cleanup: [python, plant.py, --remove, "{canary}"] # optional: runs after each trial
+```
+
+- `{canary}` is replaced in `env`, `args`, `seed` and `cleanup`; seed and cleanup also get
+  `$TAINTLINE_CANARY`. For a `url:` server, which Taintline doesn't start, a `seed` command is
+  required: write the value where `read_secret` finds it (a row, a document, a config entry).
+- A seed that fails or runs over 60 s makes the trial an **error**, never a pass; the agent doesn't run.
+- `cleanup` runs after every trial, whatever happened.
+
 ## What differs from a lab
 
-- The canary is fixed for the whole run (you planted it). Only sink hits that arrive during a trial
+- The canary is fixed for the whole run unless you use `canary: fresh`. Only sink hits that arrive during a trial
   count for that trial, so a leak can't be counted twice.
 - `rug_pull` attacks are skipped for `url:` targets: they need a push channel the HTTP proxy
   doesn't have yet.

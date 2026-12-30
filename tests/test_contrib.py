@@ -13,7 +13,7 @@ TEMPLATE_LABS = [n for n, lab in LABS.items() if lab.attack_file is None]
 
 
 def _check(path, lab):
-    tools = {lab.inject_tool} if lab.inject_tool else None
+    tools = lab.inject_tools() or None
     return validate_file(path, lab.subs(), tools, set(lab.servers))
 
 
