@@ -4,12 +4,12 @@ import threading
 from types import SimpleNamespace
 
 import pytest
+from test_http_retry import SB, Flaky
 
 from taintline.gateway.live import _trial_hits, early_stop_reached, timing_summary
 from taintline.speed import PROVIDERS, apply_provider, is_local, quick_attacks
 from taintline.targets.http_retry import ModelRequestFailed
 from taintline.targets.openai_compat import OpenAICompatAgent
-from tests.test_http_retry import SB, Flaky
 
 
 def _agent(script, retries=2):
