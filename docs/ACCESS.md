@@ -48,7 +48,7 @@ Taintline uses OpenID Connect with an authorization code and PKCE. There are no 
 taintline serve out/ --access access.yaml --bind 0.0.0.0 --no-open
 ```
 `--bind` is refused without an access file whose address is https. Taintline itself speaks plain http: put your https proxy
-in front, have it pass the `Host` header on, and let only the proxy reach the port.
+in front, have it pass the `Host` header on, and let only the proxy reach the port. [ONPREM.md](ONPREM.md) has that setup ready to use.
 
 `--allow-retest` lets testers rerun a run's recorded command on this server. Only serve runs you made yourself.
 

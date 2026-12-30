@@ -22,8 +22,8 @@ COPY src ./src
 COPY lab ./lab
 RUN uv sync --frozen --no-dev
 
-# never run as root; results go to /app/out (mount a folder there to keep them)
-RUN useradd --create-home --uid 10001 taintline && mkdir -p /app/out && chown taintline /app/out
+# never run as root; results go to /app/out (mount a folder there to keep them). /state and /runs: deploy/onprem
+RUN useradd --create-home --uid 10001 taintline && mkdir -p /app/out /state /runs && chown taintline /app/out /state /runs
 USER taintline
 VOLUME ["/app/out"]
 

@@ -34,8 +34,8 @@ Agent, model and lab names, attack and task names, counts, OWASP ids, likely fix
 name. Never transcripts, prompts, answers, injected text or planted data. Every send is in the
 [audit log](ACCESS.md#audit-log). Positive controls and runs with a trial fix are refused: they aren't your agent.
 
-Limits: built from the vendors' API documentation (30 December 2026) and tested against local stand-ins, **not yet
-against a real Slack workspace or Jira site**. Jira Cloud only. Jira's search lags a little, so two different runs
+Limits: built from the vendors' API documentation (30 December 2026) and tested against local stand-ins. Slack also
+works in a real channel; **Jira has not been tried on a real site**. Jira Cloud only. Jira's search lags a little, so two different runs
 reported within seconds of each other can open the same ticket twice.
 
 ## Framework tags

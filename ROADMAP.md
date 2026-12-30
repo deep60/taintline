@@ -144,12 +144,14 @@ Built in this order, self-hosted first:
    gemma-4-e4b runs (16 of 105 attack trials worked). Still to do: a review by a compliance professional, and the ISO
    table checked against a licensed copy.
 5. **Jira and Slack; sign-in, roles, audit log; on-prem deployment.**
-   - Jira and Slack: ✅ Built (unreleased): `slack`, `jira`, see [docs/INTEGRATIONS.md](docs/INTEGRATIONS.md). Tested against
-     stand-ins; still to do: a real workspace and site.
+   - Jira and Slack: ✅ Built (unreleased): `slack`, `jira`, see [docs/INTEGRATIONS.md](docs/INTEGRATIONS.md). Slack works in a
+     real channel; Jira is tested against a stand-in only.
    - Sign-in (OpenID Connect), roles and audit log: ✅ Built (unreleased): `serve --access`, `audit-log`, see
      [docs/ACCESS.md](docs/ACCESS.md). Tested against a stand-in provider; still to do: a real one, and an outside security
      review. No SAML or SCIM.
-   - On-prem deployment: 🔜
+   - On-prem deployment: ✅ Built (unreleased): `deploy/onprem`, see [docs/ONPREM.md](docs/ONPREM.md). Installed from the
+     bundle in Docker Desktop on a Mac, with a stand-in provider: sign-in, runs, backup, restore, upgrade and going back all
+     worked. Still to do: a real Linux server, and a real identity provider.
 
 ## Later
 

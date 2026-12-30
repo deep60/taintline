@@ -234,7 +234,8 @@ def find_results(paths: list[str]) -> list[Path]:
         if p.is_file() and p.name == "results.json":
             found.append(p)
         elif p.is_dir():
-            found += sorted(p.rglob("results.json"))
+            # a folder whose name starts with a dot is still being copied in
+            found += sorted(f for f in p.rglob("results.json") if not any(x.startswith(".") for x in f.relative_to(p).parts))
     return found
 
 

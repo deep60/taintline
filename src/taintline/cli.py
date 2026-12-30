@@ -856,6 +856,15 @@ def parse(argv: list[str]) -> argparse.Namespace:
     al.add_argument("--last", type=int, default=20, help="entries to show (default %(default)s)")
     al.add_argument("--expect", metavar="HASH", help="a newest hash you noted earlier: fails if it is no longer in the log")
 
+    bk = sub.add_parser("backup", help="the run history, audit log and run folders in one file (docs/ONPREM.md)")
+    bk.add_argument("--runs", required=True, metavar="DIR", help="the folder that holds your run folders")
+    bk.add_argument("--db", help="history database (default ~/.taintline/runs.db, or $TAINTLINE_DB)")
+    bk.add_argument("--out", required=True, metavar="FILE", help="a .tar.gz to write, or - for standard output")
+    re_ = sub.add_parser("restore", help="put a backup into an empty place, after checking every file in it")
+    re_.add_argument("file", help="the backup, or - for standard input")
+    re_.add_argument("--runs", required=True, metavar="DIR", help="an empty or new folder for the run folders")
+    re_.add_argument("--db", help="history database to create (default ~/.taintline/runs.db, or $TAINTLINE_DB)")
+
     fx = sub.add_parser("fixes", help="likely fixes for each proven leak of a run, from what the run recorded")
     fx.add_argument("run", help="run folder or results.json")
 
@@ -892,6 +901,10 @@ def main(argv=None, record: bool = True):
     if a.cmd == "audit-log":
         from .auditlog import run_audit_log
         raise SystemExit(run_audit_log(a))
+
+    if a.cmd in ("backup", "restore"):
+        from .backup import run_backup, run_restore
+        raise SystemExit((run_backup if a.cmd == "backup" else run_restore)(a))
 
     if a.cmd == "guardrail":
         from .guardrail import GuardrailError, run_guardrail

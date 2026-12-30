@@ -65,6 +65,7 @@ but haven't been used on someone else's system or on GitHub yet.
 | GitHub Action for audit and monitor | [action.yml](action.yml), [docs/GITHUB_ACTION.md](docs/GITHUB_ACTION.md) | a run on GitHub |
 | Black-box test of a chat endpoint you're authorized to test | `taintline blackbox` | a run on a real copilot |
 | Check the oracle against human labels | `label-sheet`, `gate0`, `rescore` | done once: 30 labels, 0 mismatches, one lab and one model ([docs/oracle_validation.md](docs/oracle_validation.md)); more labs and models |
+| Run it for a team on your own server: https, backup and restore, upgrade, install without internet | `deploy/onprem/server.sh`, `taintline backup`, `taintline restore`, [docs/ONPREM.md](docs/ONPREM.md) | one machine, no failover; not yet run by an outside team |
 | PyPI package, Docker image, release workflow | `uv tool install taintline`, `docker run --rm --network none ghcr.io/deep60/taintline`, [docs/RELEASE.md](docs/RELEASE.md) | the Docker image: not checked here |
 
 **Not built:** frontier-model benchmarks (Claude, GPT, Gemini), a real browser MCP server

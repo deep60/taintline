@@ -17,6 +17,7 @@ import html
 import json
 import re
 import secrets
+import signal
 import sqlite3
 import subprocess
 import sys
@@ -725,8 +726,22 @@ def make_handler(db: Path, watch: list[str], port: int, origins: tuple[str, ...]
                 return self._send(502, sign_in_page("/", "Sign-in isn't working right now. The server's own output says why"))
             return self._send(404, page("Not found", "<p>Not found.</p>"))
 
+        def _health(self):
+            try:
+                con = runstore.connect(db)
+                try:
+                    con.execute("SELECT count(*) FROM runs").fetchone()
+                finally:
+                    con.close()
+            except sqlite3.Error as ex:
+                print(f"ERROR: cannot read the run history: {ex}", file=sys.stderr)
+                return self._send(503, b"not ok\n", "text/plain")
+            self._send(200, b"ok\n", "text/plain")
+
         def do_GET(self):
             self.user = None                # one handler serves several requests on a kept-open connection
+            if self.path == "/healthz":     # for a monitor or container check: says nothing but "up"
+                return self._health()
             if self.headers.get("Host", "").lower() not in allowed:
                 return self._send(403, b"forbidden: unexpected Host header", "text/plain")
             parts = [unquote(p) for p in urlparse(self.path).path.split("/") if p]
@@ -864,6 +879,9 @@ def serve(db: Path, watch: list[str], port: int = 8765, open_browser: bool = Tru
     retests = Retests() if allow_retest else None
     server = ThreadingHTTPServer if access else HTTPServer     # with several people, one slow reader blocks nobody
     httpd = server((bind, port), make_handler(db, watch, port, origins, retests, access))
+    report = httpd.handle_error
+    # a browser that goes away in the middle of an answer is no error
+    httpd.handle_error = lambda *x: None if isinstance(sys.exc_info()[1], (ConnectionError, TimeoutError)) else report(*x)
     if access:
         access.record(auditlog.local_user(), "server_started", access_file_sha256=auditlog.digest(
             Path(access_file).read_bytes()), retests=allow_retest)
@@ -879,6 +897,9 @@ def serve(db: Path, watch: list[str], port: int = 8765, open_browser: bool = Tru
     if open_browser:
         import webbrowser
         webbrowser.open(url)
+    if threading.current_thread() is threading.main_thread():
+        # what `docker stop` and systemd send: end like Ctrl-C, so the stop is logged and a retest isn't left running
+        signal.signal(signal.SIGTERM, signal.default_int_handler)
     try:
         httpd.serve_forever()
     except KeyboardInterrupt:

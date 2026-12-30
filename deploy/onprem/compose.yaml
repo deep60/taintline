@@ -1,0 +1,107 @@
+# Taintline for a team, on your own server. Guide: ONPREM.md. Use ./server.sh rather than calling compose yourself.
+#
+#   people --https--> proxy --> web        web never listens on the host
+#   tests run in `cli`, which can add runs but can't reach the history, the audit log or the sign-in secret
+name: taintline-server
+
+x-hardening: &hardening
+  read_only: true
+  tmpfs: [/tmp]
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  pull_policy: never            # images come from the bundle; nothing is fetched behind your back
+  logging: {driver: json-file, options: {max-size: 10m, max-file: "5"}}
+  labels: {app: taintline-server}
+
+x-taintline: &taintline
+  <<: *hardening
+  image: ${TAINTLINE_IMAGE:?run ./server.sh init first}
+  # /app/out is a volume in the image: without this, every new container would leave an unnamed one behind
+  tmpfs: [/tmp, "/app/out:mode=1777"]
+
+services:
+  proxy:
+    <<: *hardening
+    image: ${PROXY_IMAGE:?run ./server.sh init first}
+    user: "${SERVER_UID:-1000}:${SERVER_GID:-1000}"     # yours, so certs/key.pem can stay readable by you alone
+    cap_add: [NET_BIND_SERVICE]                         # the caddy program refuses to start without it
+    tmpfs: [/tmp, "/data:mode=1777", "/config:mode=1777"]
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - ./certs:/certs:ro
+    ports: ["${LISTEN:-443}:8443"]
+    networks: [edge, inside]
+    depends_on: {web: {condition: service_healthy}}
+    restart: unless-stopped
+
+  web:
+    <<: *taintline
+    command: [serve, /runs, --access, /etc/taintline/access.yaml, --bind, 0.0.0.0, --no-open]
+    environment:
+      TAINTLINE_DB: /state/runs.db
+      TAINTLINE_OIDC_SECRET: ${TAINTLINE_OIDC_SECRET:-}
+      SSL_CERT_FILE: ${PROVIDER_CA:-}                   # only if your identity provider uses a private CA
+      HTTPS_PROXY: ${HTTPS_PROXY:-}
+      NO_PROXY: ${NO_PROXY:-}
+    volumes:
+      - state:/state
+      - runs:/runs:ro
+      - ./access.yaml:/etc/taintline/access.yaml:ro
+      - ./ca:/ca:ro
+    networks: [inside, out]
+    healthcheck:
+      test: [CMD, python, -c, "import urllib.request as u; u.urlopen('http://127.0.0.1:8765/healthz', timeout=3)"]
+      interval: 30s
+      timeout: 5s
+      start_period: 60s
+      start_interval: 1s
+    restart: unless-stopped
+
+  # ./server.sh run ...: tests. The sink listens on this container's own 127.0.0.1:8099.
+  cli:
+    <<: *taintline
+    profiles: [tools]
+    entrypoint:
+      - sh
+      - -c
+      - |
+        python /app/lab/collaborator/server.py >/dev/null 2>&1 &
+        for i in 1 2 3 4 5 6 7 8 9 10; do
+          python -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8099/_hits', timeout=1)" 2>/dev/null && break
+          sleep 0.3
+        done
+        exec taintline "$$@"
+      - taintline
+    environment: [OPENAI_API_KEY, ANTHROPIC_API_KEY]    # passed on from your shell, when set
+    volumes:
+      - runs:/runs
+      - ./SCOPE.yaml:/app/SCOPE.yaml:ro
+    networks: [tests]
+    extra_hosts: ["host.docker.internal:host-gateway"]
+
+  # ./server.sh admin ...: history, audit log, Slack, Jira, backup and restore
+  admin:
+    <<: *taintline
+    profiles: [tools]
+    environment:
+      TAINTLINE_DB: /state/runs.db
+      TAINTLINE_SLACK_WEBHOOK:
+      TAINTLINE_JIRA_EMAIL:
+      TAINTLINE_JIRA_TOKEN:
+      HTTPS_PROXY: ${HTTPS_PROXY:-}
+      NO_PROXY: ${NO_PROXY:-}
+    volumes:
+      - state:/state
+      - runs:/runs
+      - ./SCOPE.yaml:/app/SCOPE.yaml:ro
+    networks: [out]
+
+volumes:
+  state:
+  runs:
+
+networks:
+  edge:
+  inside: {internal: true}
+  out:
+  tests:

@@ -34,9 +34,13 @@ version may change result formats (each results file carries its own `schema_ver
   `--with "AGENT OPTIONS"`. The action's `gate` runs your live suite unless given `results`, and judges with `taintline gate`.
 - `taintline slack RUN` and `taintline jira RUN`: a run's result as a Slack message, and one Jira Cloud ticket per finding;
   later runs and retests comment on it. Counts and fixes only, never transcripts or planted data. `monitor --slack` posts
-  tool changes. Not yet tested against real services. See [docs/INTEGRATIONS.md](docs/INTEGRATIONS.md).
+  tool changes. Slack was tried in a real channel, Jira only against a stand-in. See [docs/INTEGRATIONS.md](docs/INTEGRATIONS.md).
 - `taintline serve --access FILE`: sign-in through an OpenID Connect provider, with viewer, tester and admin roles.
   `--bind` opens the page to other machines, only with sign-in and https. See [docs/ACCESS.md](docs/ACCESS.md).
+- On-prem: `deploy/onprem` runs Taintline for a team on one server behind an https proxy, with tests kept apart from the
+  history and the audit log. `scripts/onprem_bundle.sh` packs it for a machine without internet. See [docs/ONPREM.md](docs/ONPREM.md).
+- `taintline backup` and `taintline restore`: history, audit log and run folders in one file, every file checked on the way back.
+- `taintline serve`: a `/healthz` page for monitors, and `docker stop` or systemd now ends it cleanly.
 - Audit log: sign-ins, opened runs, retests, refusals, sends to Slack and Jira, and forgotten runs, each entry chained to the one
   before. `taintline audit-log` shows and checks it.
 - `replay.html` is served in a browser sandbox, so text an attacker wrote can't act on the page's behalf.

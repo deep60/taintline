@@ -1,0 +1,26 @@
+# https in front of Taintline, with your own certificate. It never asks a public CA for one.
+{
+	admin off
+	auto_https off
+	persist_config off
+	servers {
+		protocols h1 h2
+		max_header_size 32KB
+		timeouts {
+			read_header 10s
+			read_body 10s
+			idle 2m
+		}
+	}
+}
+
+:8443 {
+	tls /certs/cert.pem /certs/key.pem
+	request_body {
+		max_size 4KB
+	}
+	header Strict-Transport-Security "max-age=31536000"
+	header -Server
+	respond /healthz 404
+	reverse_proxy web:8765
+}
