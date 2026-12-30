@@ -109,7 +109,8 @@ class _AllowAll:
 def test_parallel_run_matches_sequential_run(tmp_path):
     """The same plan with 1 and 4 workers gives the same verdicts: lanes keep trials apart."""
     pytest.importorskip("mcp")
-    from lab.collaborator.server import make_server
+    from taintline.paths import load_sink
+    make_server = load_sink().make_server
     from taintline.gateway.live import live_suite
     from taintline.labs import get_lab
     from taintline.targets import make_agent_factory
