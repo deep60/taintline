@@ -1,0 +1,10 @@
+# Who may sign in. All settings: ACCESS.md
+url: https://taintline.example.com       # what people type; add the port if it isn't 443
+oidc:
+  issuer: https://login.example.com      # exactly as your identity provider writes it
+  client_id: CHANGE-ME
+  client_secret_env: TAINTLINE_OIDC_SECRET    # its value goes in .env
+roles:
+  viewer: {groups: [engineering]}
+  tester: {groups: [security]}
+  admin:  {emails: [you@example.com]}

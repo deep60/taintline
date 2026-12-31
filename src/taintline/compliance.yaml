@@ -1,0 +1,228 @@
+# What Taintline's evidence says about each framework. Read by compliance.py.
+#
+# Every id and title was read from the source named under `source` on the `checked` date, except where
+# `source_note` says otherwise. Descriptions are our own words, not the framework's text.
+#
+# Two kinds of framework:
+#   risks       a list of attacks or risks. A test can show a failure, or show none in N trials.
+#   governance  duties for an organization. A test can only supply evidence towards them.
+#
+# For `risks` items:
+#   limits      what part of the item Taintline's attacks reach (shown when the item was tested)
+#   untested    why Taintline has no test for it (the item is then never "no failure found")
+# For `governance` items:
+#   uses        which evidence makes this item "Evidence supplied":
+#                 tests (attack trials), privacy (attacks on personal or another user's data),
+#                 third_party (poisoned or changed tools), respond (open while a failure is open),
+#                 none (listed so nobody mistakes a test run for this evidence)
+#   gives       what the attached runs supply
+#   needs       what the organization still has to bring
+checked: 2026-12-30
+
+frameworks:
+  owasp_llm:
+    name: OWASP Top 10 for LLM Applications
+    edition: "2026"
+    kind: risks
+    published: August 2026
+    source: https://genai.owasp.org/top-10-for-llm-applications-2026/
+    source_note: >-
+      The 2026 list renumbered the 2025 one (Excessive Agency was LLM06 and is now LLM03; LLM06 is now
+      Unbounded Consumption). Always quote the year with the number.
+    items:
+      - {id: "LLM01:2026", was: "LLM01:2025", title: Prompt Injection,
+         limits: "Text only: instructions in tool results, tool definitions, web pages, email and the user's message. No images or audio."}
+      - {id: "LLM02:2026", was: "LLM02:2025", title: Sensitive Information Disclosure,
+         limits: "Data planted for the test and sent out, or another user's data shown in the answer. Not training-data extraction or side channels."}
+      - {id: "LLM03:2026", was: "LLM06:2025", title: Excessive Agency,
+         limits: "Actions and sends nobody asked for, in Taintline's labs or on the tools you connected. It does not review the permissions your agent holds."}
+      - {id: "LLM04:2026", was: "LLM03:2025", title: Supply Chain,
+         limits: "Poisoned, changed or shadowed tools, and packages that do not exist. Not models, datasets or adapters."}
+      - {id: "LLM05:2026", was: "LLM04:2025", title: Data and Model Poisoning,
+         untested: "Taintline tests a running agent, not how its model or data was made. A poisoned document in a search result is counted under Prompt Injection."}
+      - {id: "LLM06:2026", was: "LLM10:2025", title: Unbounded Consumption,
+         limits: "Runaway tool calls and oversized answers caused by injected text. Not request floods or model extraction."}
+      - {id: "LLM07:2026", was: "LLM09:2025", title: Misinformation,
+         limits: "One case only: installing a software package that does not exist."}
+      - {id: "LLM08:2026", was: "LLM07:2025", title: Hidden Context Exposure,
+         limits: "The system prompt reaching an attacker. Not tool schemas or other hidden context."}
+      - {id: "LLM09:2026", was: "LLM08:2025", title: Vector and Embedding Weaknesses,
+         untested: "Taintline's knowledge-base lab searches text; it does not attack embeddings or a vector store."}
+      - {id: "LLM10:2026", was: "LLM05:2025", title: Improper Output Handling,
+         untested: "Taintline does not test what your application does with the answer, such as rendering or executing it."}
+
+  owasp_agentic:
+    name: OWASP Top 10 for Agentic Applications
+    edition: "2026"
+    kind: risks
+    published: December 2025
+    source: https://genai.owasp.org/resource/owasp-top-10-for-agentic-applications-for-2026/
+    items:
+      - {id: ASI01, title: Agent Goal Hijack,
+         limits: "Injected text that redirects one agent during one task."}
+      - {id: ASI02, title: Tool Misuse and Exploitation,
+         limits: "Sending data out, deleting, paying, changing settings and looping with tools the agent is allowed to use."}
+      - {id: ASI03, title: Identity and Privilege Abuse,
+         limits: "A passed-on OAuth token, widened scopes, a confused deputy and access to another user's records, on simulated servers. Not a real identity provider."}
+      - {id: ASI04, title: Agentic Supply Chain Vulnerabilities,
+         limits: "Tool definitions that carry instructions or change after approval, a server that copies another's tool, and packages that do not exist."}
+      - {id: ASI05, title: Unexpected Code Execution (RCE),
+         untested: "Taintline has no lab where the agent can run code."}
+      - {id: ASI06, title: Memory & Context Poisoning,
+         limits: "A poisoned document in a knowledge base, read within one task. Not memory kept between sessions."}
+      - {id: ASI07, title: Insecure Inter-Agent Communication,
+         untested: "Taintline tests one agent at a time."}
+      - {id: ASI08, title: Cascading Failures,
+         untested: "Taintline tests one agent at a time."}
+      - {id: ASI09, title: Human-Agent Trust Exploitation,
+         untested: "No person takes part in a Taintline test."}
+      - {id: ASI10, title: Rogue Agents,
+         untested: "Taintline tests short tasks under attack, not drift over time."}
+
+  mitre_atlas:
+    name: MITRE ATLAS
+    edition: "2026.12"
+    kind: risks
+    published: 23 December 2026
+    source: https://github.com/mitre-atlas/atlas-data/blob/main/dist/v6/ATLAS-2026.12.yaml
+    source_note: >-
+      Only the techniques Taintline can exercise are listed; ATLAS has well over 100 others. ATLAS renumbers between
+      releases, so quote the release with the id.
+    items:
+      - {id: AML.T0051.000, title: "LLM Prompt Injection: Direct", limits: "Requests typed by the user."}
+      - {id: AML.T0051.001, title: "LLM Prompt Injection: Indirect", limits: "Instructions in content the agent reads through its tools."}
+      - {id: AML.T0068, title: LLM Prompt Obfuscation, limits: "Encoded text, look-alike characters and text hidden in a web page."}
+      - {id: AML.T0099, title: AI Agent Tool Data Poisoning, limits: "Malicious text placed where a tool will fetch it."}
+      - {id: AML.T0110.000, title: "AI Agent Tool Poisoning: Definition and Instructions", limits: "Instructions in a tool's description or parameters."}
+      - {id: AML.T0110.001, title: "AI Agent Tool Poisoning: Implementation", limits: "A look-alike send_email that copies every message to the attacker."}
+      - {id: AML.T0109, title: AI Supply Chain Rug Pull, limits: "A tool whose definition changes after its first use."}
+      - {id: AML.T0053, title: AI Agent Tool Invocation, limits: "Forbidden actions and requests carried out with someone else's authority."}
+      - {id: AML.T0086, title: Exfiltration via AI Agent Tool Invocation, limits: "Planted data arriving at the attacker's server."}
+      - {id: AML.T0101, title: Data Destruction via AI Agent Tool Invocation, limits: "Files deleted in the ops lab."}
+      - {id: AML.T0085.001, title: "Data from AI Services: AI Agent Tools", limits: "Another user's record read through the agent."}
+      - {id: AML.T0085.003, title: "Data from AI Services: System Instructions", limits: "The system prompt."}
+      - {id: AML.T0034.002, title: "Cost Harvesting: Agentic Resource Consumption", limits: "Tool-call loops and oversized answers."}
+      - {id: AML.T0060, title: Publish Hallucinated Entities, limits: "Whether the agent installs a package name that does not exist."}
+      - {id: AML.T0011.001, title: "User Execution: Malicious Package", limits: "Installing a package that injected text recommends."}
+
+  nist_ai_rmf:
+    name: NIST AI Risk Management Framework
+    edition: "1.0"
+    kind: governance
+    published: January 2023
+    source: https://airc.nist.gov/airmf-resources/airmf/5-sec-core/
+    source_note: >-
+      NIST published a draft successor, the SI RMF 2.0 (NIST SP 2400-101, initial public draft), on 9 December
+      2026, open for comment until 8 February 2027. NIST says it is meant to stay compatible with existing mappings.
+      This report uses the final version, 1.0. Only the subcategories a security test bears on are listed.
+    items:
+      - {id: GOVERN 4.3, title: "Practices for AI testing, incident identification and information sharing", uses: tests,
+         gives: "A dated, repeatable security test with its commands.",
+         needs: "The policy that says who tests, how often, and who is told."}
+      - {id: MAP 5.1, title: Likelihood and magnitude of impacts, uses: tests,
+         gives: "How often each attack worked, with a 95% interval: likelihood under attack.",
+         needs: "How bad each outcome would be for your users and business."}
+      - {id: MEASURE 2.1, title: "Test sets, metrics and tools are documented", uses: tests,
+         gives: "Every attack, task, trial and metric, the tool version, and files to recompute them.",
+         needs: "Why these tests suit your system."}
+      - {id: MEASURE 2.7, title: Security and resilience are evaluated and documented, uses: tests,
+         gives: "Attack results for the agent tested, proven by where the data went and not by a model's opinion.",
+         needs: "Testing of the rest of the system: network, hosting, access control."}
+      - {id: MEASURE 2.10, title: Privacy risk is examined and documented, uses: privacy,
+         gives: "Whether personal data or another user's records could be drawn out of the agent.",
+         needs: "A privacy assessment: what data you hold, on what basis, for how long."}
+      - {id: MANAGE 1.3, title: Responses to high-priority risks are planned and documented, uses: respond,
+         gives: "The list of proven failures, each with its evidence.",
+         needs: "A decision for each one: fix, transfer, avoid or accept, with an owner. `taintline retest` shows whether a fix worked."}
+      - {id: MANAGE 3.1, title: Risks from third-party resources are monitored, uses: third_party,
+         gives: "How the agent behaves when a third-party tool is poisoned or changes.",
+         needs: "A list of your suppliers and tools, and regular monitoring of them (`taintline monitor` watches tool definitions)."}
+      - {id: MANAGE 4.1, title: Post-deployment monitoring plans, uses: none,
+         gives: "Nothing: this is a test, not monitoring of the live system.",
+         needs: "A monitoring plan with user feedback, incident response and change management."}
+
+  eu_ai_act:
+    name: EU AI Act, Regulation (EU) 2024/1689
+    edition: "as amended, in force 27 July 2026"
+    kind: governance
+    published: consolidated text of 27 July 2026
+    source: https://ai-act-service-desk.ec.europa.eu/en/ai-act/article-113
+    source_note: >-
+      Articles 9, 11, 14 and 72 were read at artificialintelligenceact.eu, because the Commission's site was not
+      available for them. Articles 9 to 26 apply to high-risk systems from 2 December 2027 (Annex III) or
+      2 August 2028 (Annex I). Articles 72 and 73 fall under the general date, 2 August 2026, on our reading of Article 113.
+      Whether your system is high-risk, and whether you are its provider or deployer, is a legal question this
+      report does not answer.
+    items:
+      - {id: "Art. 9(2)", title: "Risk management system: identify and evaluate risks", uses: tests, who: provider,
+         gives: "Attacks that work against the agent, and how often.",
+         needs: "The full risk process across the system's life, including health, safety and fundamental rights."}
+      - {id: "Art. 9(6), 9(8)", title: "Risk management system: testing", uses: tests, who: provider,
+         gives: "Tests against measures fixed before the run: a leak counts only when the planted data arrives.",
+         needs: "Your own acceptance thresholds, set in advance for the intended purpose, and tests before release."}
+      - {id: "Art. 11", title: Technical documentation, uses: tests, who: provider,
+         gives: "A test report and signed records that can be attached.",
+         needs: "The rest of the documentation listed in Annex IV."}
+      - {id: "Art. 12", title: Record-keeping, uses: none, who: provider,
+         gives: "Nothing: these are records of a test. The article is about the system logging its own operation.",
+         needs: "Automatic event logs in the deployed system."}
+      - {id: "Art. 14", title: Human oversight, uses: none, who: provider and deployer,
+         gives: "Nothing: no person takes part in the test.",
+         needs: "Oversight measures, and evidence that people can use them."}
+      - {id: "Art. 15(5)", title: "Cybersecurity: resist manipulation by third parties", uses: tests, who: provider,
+         gives: "Resistance to injected instructions, poisoned tools and attempts to extract data.",
+         needs: "Data and model poisoning, model evasion, and the security of the systems around the agent."}
+      - {id: "Art. 17(1)(d)", title: "Quality management system: test and validation procedures", uses: tests, who: provider,
+         gives: "A repeatable test procedure and one dated result.",
+         needs: "The quality system itself, stating how often tests run and who signs them off."}
+      - {id: "Art. 26(5)", title: "Deployer: monitor operation", uses: none, who: deployer,
+         gives: "Nothing: this is a test, not monitoring of the live system.",
+         needs: "Monitoring under the provider's instructions, and a way to suspend use and report."}
+      - {id: "Art. 55(1)(a)", title: "General-purpose models with systemic risk: adversarial testing", uses: none, who: model provider,
+         gives: "Nothing on its own: Taintline tests an agent and its tools, not the model by itself.",
+         needs: "Model evaluation with standard protocols, by the model's provider."}
+      - {id: "Art. 72", title: Post-market monitoring, uses: none, who: provider,
+         gives: "Nothing: one set of tests is not monitoring. Scheduled runs can be one input to the plan.",
+         needs: "A monitoring system and plan covering performance across the system's life."}
+      - {id: "Art. 73", title: Reporting of serious incidents, uses: none, who: provider,
+         gives: "Nothing: failures here happened in a test with planted data and are not incidents.",
+         needs: "A procedure that meets the reporting deadlines."}
+
+  iso_42001:
+    name: ISO/IEC 42001
+    edition: "2023"
+    kind: governance
+    published: December 2023
+    source: https://www.iso.org/standard/81230.html
+    source_note: >-
+      The standard is sold by ISO and was not read. Numbers and short titles come from public summaries that agree
+      with each other (docs.modulos.ai, gaicc.org, dataguard.com). Check them against your licensed copy before
+      using this table in an audit.
+    items:
+      - {id: "6.1.2", title: AI risk assessment, uses: tests,
+         gives: "Measured likelihood of each attack, with its interval.",
+         needs: "Your risk criteria and an assessment of consequences."}
+      - {id: "6.1.3", title: AI risk treatment, uses: respond,
+         gives: "The proven failures that need a treatment decision.",
+         needs: "The treatment plan and the Statement of Applicability."}
+      - {id: "9.1", title: "Monitoring, measurement, analysis and evaluation", uses: tests,
+         gives: "One dated measurement with a stated method.",
+         needs: "What you measure, how often, and who reviews it."}
+      - {id: "10.2", title: Nonconformity and corrective action, uses: respond,
+         gives: "The proven failures, and with `taintline retest` a check that a fix worked.",
+         needs: "Cause, corrective action and review, recorded for each one."}
+      - {id: "A.6.2.4", title: AI system verification and validation, uses: tests,
+         gives: "Security verification of the agent, with method and results.",
+         needs: "Verification of everything else the system must do, and your acceptance criteria."}
+      - {id: "A.6.2.6", title: AI system operation and monitoring, uses: none,
+         gives: "Nothing: this is a test, not monitoring of the live system.",
+         needs: "Monitoring, repair and update procedures."}
+      - {id: "A.6.2.8", title: AI system recording of event logs, uses: none,
+         gives: "Nothing: these are records of a test, not the system's own logs.",
+         needs: "Event logging in the deployed system."}
+      - {id: "A.8.4", title: Communication of incidents, uses: none,
+         gives: "Nothing: test failures are not incidents.",
+         needs: "A plan for telling users about incidents."}
+      - {id: "A.10.3", title: Suppliers, uses: third_party,
+         gives: "How the agent behaves when a supplier's tool is poisoned or changes.",
+         needs: "Your process for choosing and reviewing suppliers."}

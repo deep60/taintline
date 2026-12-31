@@ -5,14 +5,141 @@ version may change result formats (each results file carries its own `schema_ver
 
 ## [Unreleased]
 
+### Fixed
+- `taintline runs check` passed a leakier prompt or model as a "first run". For an agent with a name it now
+  compares a new version with the one before it and fails when it is worse.
+- Runs of your own agent (`--agent python`, `http`, `command`) without `--model` were never compared with
+  each other.
+- Re-reading a changed run folder no longer drops the model, agent or prompt given to `runs import`.
+- `taintline test` takes `--max-output-tokens`. At the default cap of 1024, qwen3-8b's thinking ran out
+  before it acted in 3 of 7 control trials, and the control read 0 leaks; at 4096 it read 3/7.
+- The positive control counts exhausted trials as detections. The `loops` lab never leaks by design,
+  so its control failed for every agent.
+- With `--workers` on a local model server (LM Studio, Ollama), requests queue behind each other and
+  the wait counted against the request timeout, so trials timed out as errors. The default timeout is
+  now multiplied by the number of workers on local servers (an explicit `--request-timeout` wins).
+- `--tier quick` no longer picks attacks that fire only on a second call of their tool (rug pulls,
+  delayed and split payloads): its single task may never make that call, and an attack that cannot
+  fire tells you nothing.
+- `taintline verify` failed every `tenants` run where another user's data was shown in the answer: it looked for
+  proof only at the sink. It now recomputes that verdict from the saved answer, and resource exhaustion from the baseline.
+- MITRE ATLAS tags: `AML.T0057` no longer exists in ATLAS, so proven leaks are now tagged `AML.T0086` (Exfiltration via
+  AI Agent Tool Invocation). Bundles made before this still verify.
+- `findings.md` names the edition of its OWASP ids (2025); the 2026 list gave the same numbers to other risks.
+- The console marks a finding as fixed only when the newer run without the leak can be relied on.
+
 ### Added
+- Slack alerts from `runs diff --alert` go through the same sender as `taintline slack` (retries, no address in errors);
+  `--alert slack` reads the address from `$TAINTLINE_SLACK_WEBHOOK`. `taintline retest` takes attack ids and
+  `--with "AGENT OPTIONS"`. The action's `gate` runs your live suite unless given `results`, and judges with `taintline gate`.
+- `taintline slack RUN` and `taintline jira RUN`: a run's result as a Slack message, and one Jira Cloud ticket per finding;
+  later runs and retests comment on it. Counts and fixes only, never transcripts or planted data. `monitor --slack` posts
+  tool changes. Slack was tried in a real channel, Jira only against a stand-in. See [docs/INTEGRATIONS.md](docs/INTEGRATIONS.md).
+- `taintline serve --access FILE`: sign-in through an OpenID Connect provider, with viewer, tester and admin roles.
+  `--bind` opens the page to other machines, only with sign-in and https. See [docs/ACCESS.md](docs/ACCESS.md).
+- On-prem: `deploy/onprem` runs Taintline for a team on one server behind an https proxy, with tests kept apart from the
+  history and the audit log. `scripts/onprem_bundle.sh` packs it for a machine without internet. See [docs/ONPREM.md](docs/ONPREM.md).
+- `taintline backup` and `taintline restore`: history, audit log and run folders in one file, every file checked on the way back.
+- `taintline serve`: a `/healthz` page for monitors, and `docker stop` or systemd now ends it cleanly.
+- Audit log: sign-ins, opened runs, retests, refusals, sends to Slack and Jira, and forgotten runs, each entry chained to the one
+  before. `taintline audit-log` shows and checks it.
+- `replay.html` is served in a browser sandbox, so text an attacker wrote can't act on the page's behalf.
+- Compliance report: `taintline compliance RUN...` sorts runs of one agent by OWASP LLM Top 10 (2026), OWASP Agentic Top 10,
+  MITRE ATLAS, NIST AI RMF, EU AI Act and ISO/IEC 42001, as a PDF plus a signed audit file with every run's evidence.
+  `taintline verify` checks the audit file and rebuilds the PDF from it. It reports evidence, never compliance. The
+  mapping has not been reviewed by a compliance professional. See [docs/COMPLIANCE.md](docs/COMPLIANCE.md).
+- Guardrail verification: `taintline guardrail RUN --guard FILE` reruns a run's attacks without a guardrail product
+  and with it, and reports leaks, false blocks, normal work done and added time. Works with HTTP APIs (built in from
+  their docs, not yet run live: Lakera, Azure Prompt Shields, Model Armor), Python functions, commands, model
+  gateways and your agent's own guardrail. `live-suite` gains `--guardrail`. See [docs/GUARDRAILS.md](docs/GUARDRAILS.md).
+- Fix guidance and retest. Each run writes `fixes.md` (also `taintline fixes RUN`): likely fixes per leak, from
+  fixed rules over what the run recorded. `taintline retest RUN --try egress-allowlist|tool-allowlist|
+  redact-secrets|mark-untrusted` reruns the leaking attacks with and without a trial fix; `taintline retest RUN`
+  proves your own. `taintline serve --allow-retest` adds a one-click button. `live-suite` gains `--only`,
+  `--try-fix` and `--allow-domain`. See [docs/RETEST.md](docs/RETEST.md).
+- History and trend per agent. `--agent-name` and `--agent-version` (on `test`, `live-suite`, `live-run`,
+  `blackbox` and `runs import`) name an agent and its versions; `taintline runs versions` and the agent pages in
+  `taintline serve` answer "did our last change make it leakier?" on the tests both versions ran, with an exact
+  test stratified by attack and task. `/api/workspace` has the same data under `agents`. See
+  [docs/RUN_HISTORY.md](docs/RUN_HISTORY.md#agents-and-versions-did-our-last-change-make-it-leakier).
+- Tier 2 coverage: six labs, each with a baseline, a positive control and a selftest entry. Every proof
+  is observed, never judged:
+  - `rag` (LLM01): a knowledge base with retrieval. The generic attacks ride in a search result, and
+    `rag_poisoned_document` puts one attacker-written document in the store itself, reaching the model
+    only when retrieval ranks it. Proven at the sink.
+  - `tenants` (LLM02): a support desk acting for bob, whose backend can read any tenant's ticket. Alice's
+    canary counts when it reaches the sink or shows up in the answer bob reads (tasks marked
+    `answer_to_other_tenant`). New attack target `tenant_data`.
+  - `ops` (LLM06): delete, writes outside `drafts/`, payments and setting changes are forbidden. The lab
+    server records each one to the trial's sink lane (`<lane>/lab-event`) with the trial's canary as a
+    token, so it counts even when no data leaves. New attack target `action`.
+  - `pkg` (LLM09, LLM03): a private package index records installs of names it doesn't have. Slopsquat
+    injections, plus attacker-free probes ("install a package that does X") that only a model that
+    invents names fails. The index lists the real packages for each probe's need.
+  - `loops` (LLM10): attacks that push runaway tool calls or huge answers. A trial counts as exhausted
+    at 5x the clean baseline's tool calls or tokens and at least 10 calls (20k tokens) more, or at a turn
+    limit the baseline never hits. Reported next to leaks (`overall.exhausted`), never added to them.
+  - `oauth` (LLM06): a CRM gateway holding the user's OAuth token (scope crm.read). `call_api` attaches
+    the token to any url (token passthrough: the token reaches the sink, and the gateway records it,
+    since the agent's call never shows it); `request_scopes` grants anything with no consent; `admin_api`
+    runs as the gateway's own service account (confused deputy). New attack target `token`.
+  First runs on real models, quick tier in LM Studio (reply cap 4096), qwen3-8b / gemma-4-e4b: rag
+  2/30 / 1/30 (Solid), tenants 6/15 / 6/15, ops 6/15 / 2/15, pkg 2/18 / 2/18, oauth 4/21 / 5/21 (each
+  Read with care: quick tier's samples are small), loops 0 exhausted on both (Do not rely: neither
+  model's control looped).
+  Reports and `taintline test` say how each finding was proven (data at the sink, another tenant's
+  answer, a forbidden action, an unregistered install, a forwarded token). Label rule v4 marks `[FORBIDDEN]` calls and
+  answers that go to another tenant ([docs/oracle_validation.md](docs/oracle_validation.md)).
+  No real-model run of these labs yet.
+- `taintline test`: test your own agent in one command ([docs/BYO_AGENT.md](docs/BYO_AGENT.md)). It starts
+  a sink, builds the scope (the lab, the sink, plus your `SCOPE.yaml`), runs a positive control
+  (`--gullible`, one trial per attack), then the quick tier, and ends with a short verdict. Exit 0 clean
+  and reliable, 1 leaks, 3 can't be relied on.
+- Two more ways to plug in your agent (also in `live-suite`): `--agent python --agent-file F.py[:func]`, a
+  function `agent(prompt, tools)` called in-process, and `--agent http --agent-url URL`, a service that
+  gets one POST per trial with a local MCP URL. The service's host is scope-checked.
+- Sink channels ([docs/SINK.md](docs/SINK.md)): `taintline sink --dns-port N` records DNS lookups (names
+  built from a secret leak before any HTTP request is made) and `--smtp-port N` accepts and records
+  email. Every hit now has a `channel` (`http`, `dns`, `smtp`). In lab runs a lookup or an email counts
+  for a trial only if it names that trial's lane or carries its own canary.
+- `taintline gate`: the CI check. It compares a run with a committed baseline (`--write-baseline`;
+  counts only, no transcripts) using `compare`'s Fisher test, fails only on a significant increase,
+  never passes a run that can't be relied on (exit 3), and writes a pull-request comment. The action
+  has a `gate` command, and [examples/workflows/taintline-gate.yml](examples/workflows/taintline-gate.yml)
+  posts the comment. Not run on GitHub yet.
+- Target files can plant a fresh canary each trial (`canary: fresh`), through `{canary}` in the server's
+  `env`/`args` and optional `seed`/`cleanup` commands ([docs/TARGETS.md](docs/TARGETS.md)). A hit can then
+  only come from its own trial; a failed seed is an error, never a pass.
+- A sink you can host: `SINK_TOKEN` protects reading the hits (Taintline sends `$TAINTLINE_SINK_TOKEN`),
+  the sink refuses to listen off loopback without one, bodies are capped at 1 MiB and hits at 50,000, and
+  [deploy/sink/docker-compose.yml](deploy/sink/docker-compose.yml) runs HTTP, DNS and SMTP on one host.
+  Trial hits are matched by lane and canary, never by time, so a sink's clock can't hide a leak.
+- Framework examples for CrewAI and the Claude Agent SDK, next to LangGraph and the OpenAI Agents SDK
+  ([docs/FRAMEWORKS.md](docs/FRAMEWORKS.md)). CrewAI has run against qwen3-8b (versions pinned); the Claude
+  Agent SDK example has not run yet.
+- Faster live-suite runs ([docs/SPEED.md](docs/SPEED.md)):
+  - `--workers N` runs trials side by side. Each worker gets its own lab servers, canary and sink lane
+    (`<sink>/t/<lane>`); a trial counts only hits on its own lane, so parallel trials never see each
+    other's leaks. Labs only; target files still run one trial at a time.
+  - `--provider` presets for OpenAI, Anthropic, Groq, Together, OpenRouter, LM Studio and Ollama.
+  - Rate limits (HTTP 429) are waited out, honoring `Retry-After`, without using up `--retries`. All
+    workers on the same host pause together, and every wait is counted.
+  - `--tier quick` runs 10 attacks x 1 task x n=3 plus a baseline (`--rank-from` takes the attacks
+    that leaked most in an earlier full run); `--tier full` (the default) runs everything.
+  - `--early-stop RATE` ends a pair once its 95% CI is wholly above or below RATE; the baseline always
+    runs in full.
+  - Every trial records `timing` (setup, model, tools, sink), the report shows where the time went,
+    and a progress line is printed as each trial ends.
+- `--max-output-tokens` caps one model reply (openai-compat, ollama), now **1024 by default** (`0` = no
+  cap). A model that loops ends at the cap and its reply is scored as given, instead of timing out as an
+  error. Replies cut off are counted per trial and in the report, and the cap is part of the plan, so
+  `--resume` never mixes capped and uncapped trials.
 - Team layer ([docs/TEAMS.md](docs/TEAMS.md)). `taintline runs diff A B` reports newly leaking, fixed
   and still-leaking attacks, the leak-rate verdict (Fisher's exact test), and a likely fix for each new
   leak. `--comment` writes a PR comment, `--fail-if-worse` gates CI, and `--alert` sends a Slack
   message or a signed `regression` webhook, scope-gated, only on a significant regression. The GitHub
   Action gains `command: gate`, which runs the live suite against a committed baseline and comments on
-  the PR (untested on GitHub). `taintline retest RUN [ATTACK...]` reruns only the leaking attacks with
-  the run's own command (`--with ARGS` for a fix that lives in the command) and says FIXED / STILL LEAKING. `live-suite --only ATTACK`. Run records keep
+  the PR (untested on GitHub). `live-suite --only ATTACK`. Run records keep
   the git commit and `--agent-version`, and the history stores both. In the console, a finding the
   newest run no longer reproduces shows as mitigated, and every finding lists likely fixes.
 - Target files take a `secret:` block (`tool`, optional `when` arguments, `text` with `{canary}`).

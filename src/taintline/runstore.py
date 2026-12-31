@@ -8,16 +8,21 @@ idempotent: the same folder is updated in place when its results.json changes.
 A *series* is the runs that measure the same thing: same lab or server, same agent, same model and
 same system prompt. Two runs in a series are compared only when they ran the same attacks and tasks
 (the `plan` signature); otherwise the change is reported as "plan changed", never as a difference.
+
+Comparing one agent across a prompt, model or code change is versions.py's job; this file only records
+what it needs: the agent's name and version, and counts per attack/task pair.
 """
 from __future__ import annotations
 
 import hashlib
 import json
 import os
+import re
 import shlex
 import sqlite3
 from datetime import datetime, timezone
 from pathlib import Path
+from urllib.parse import urlsplit
 
 from .report.compare import ALPHA, fisher_exact
 from .scoring.asr import wilson
@@ -56,9 +61,26 @@ CREATE TABLE IF NOT EXISTS attacks (
     trials INTEGER NOT NULL,
     PRIMARY KEY (run_id, attack)
 );
+CREATE TABLE IF NOT EXISTS pairs (
+    run_id INTEGER NOT NULL REFERENCES runs(id) ON DELETE CASCADE,
+    attack TEXT NOT NULL,
+    task TEXT NOT NULL,
+    payload TEXT NOT NULL,
+    delivered INTEGER NOT NULL,
+    trials INTEGER NOT NULL,
+    PRIMARY KEY (run_id, attack, task)
+);
 """
 
+# added after the first release of the history: older databases get them on connect()
+ADDED_COLUMNS = {"name": "TEXT NOT NULL DEFAULT ''", "named": "INTEGER NOT NULL DEFAULT 0",
+                 "version": "TEXT NOT NULL DEFAULT ''", "code": "TEXT NOT NULL DEFAULT ''",
+                 "reply_cap": "TEXT NOT NULL DEFAULT ''", "fixes": "TEXT NOT NULL DEFAULT ''",
+                 "git_commit": "TEXT NOT NULL DEFAULT ''"}
+
 UNKNOWN = "unknown"
+OWN_MODEL = "own model"         # your own agent picks its model; Taintline can't see which
+OWN_AGENT_KINDS = ("python", "http", "command")
 
 
 def db_path(given: str | None = None) -> Path:
@@ -72,10 +94,14 @@ def connect(path: str | Path | None = None) -> sqlite3.Connection:
     con.row_factory = sqlite3.Row
     con.execute("PRAGMA foreign_keys = ON")
     con.executescript(SCHEMA)
-    have = {r[1] for r in con.execute("PRAGMA table_info(runs)")}
-    for col in ("git_commit", "agent_version"):            # added later; older databases get them here
-        if col not in have:
-            con.execute(f"ALTER TABLE runs ADD COLUMN {col} TEXT")
+    have = {r["name"] for r in con.execute("PRAGMA table_info(runs)")}
+    missing = [c for c in ADDED_COLUMNS if c not in have]
+    if missing:
+        for c in missing:
+            con.execute(f"ALTER TABLE runs ADD COLUMN {c} {ADDED_COLUMNS[c]}")
+        # forget the digests, so the next import of each folder reads it again and fills these in
+        con.execute("UPDATE runs SET name = agent, digest = '', size = -1")
+        con.commit()
     return con
 
 
@@ -98,6 +124,9 @@ def _from_command(command: str | None) -> dict:
             out["model"] = val
         elif key == "--agent":
             out["agent"] = val
+        elif key == "--agent-cmd":
+            out["agent_cmd"] = val
+            out.setdefault("agent", "command")
         elif key == "--system":
             out["prompt"] = "custom"
         elif tok == "--gullible":
@@ -111,6 +140,30 @@ def prompt_label(system: str | None, gullible: bool) -> str:
     if not system:
         return "default"
     return "custom-" + hashlib.sha256(system.encode()).hexdigest()[:8]
+
+
+def _short(data: bytes) -> str:
+    return hashlib.sha256(data).hexdigest()[:8]
+
+
+def default_name(info: dict, target: str) -> str:
+    """A name for an agent nobody named: its file, URL (never the query or a login) or script."""
+    kind = info.get("agent")
+    if kind == "blackbox":
+        return target
+    if kind == "python" and info.get("agent_file"):
+        return Path(re.sub(r"\.py:\w+$", ".py", info["agent_file"])).stem
+    if kind == "http" and info.get("agent_url"):
+        u = urlsplit(info["agent_url"])
+        return u.netloc.rpartition("@")[2] + u.path.rstrip("/")
+    if kind == "command" and info.get("agent_cmd"):
+        try:
+            argv = shlex.split(info["agent_cmd"])
+        except ValueError:
+            argv = info["agent_cmd"].split()
+        script = next((t for t in argv if re.search(r"\.(py|m?js|ts|sh|rb)$", t)), argv[0] if argv else "command")
+        return Path(script).stem
+    return kind or UNKNOWN
 
 
 def summarize(res: dict, path: Path, overrides: dict | None = None) -> dict:
@@ -130,17 +183,26 @@ def summarize(res: dict, path: Path, overrides: dict | None = None) -> dict:
         # the endpoint is the whole target: its model is whatever it runs, so its runs form one series
         info.setdefault("agent", "blackbox")
         info.setdefault("model", "endpoint")
+    if info.get("agent") in OWN_AGENT_KINDS:
+        info.setdefault("model", OWN_MODEL)
     target = res.get("lab") or res.get("server") or UNKNOWN
+    code = info.get("code") or ""
+    if not code and info.get("agent") == "command" and info.get("agent_cmd"):
+        code = _short(info["agent_cmd"].encode())       # another command line is another version
+    cap = (res.get("sampling") or {}).get("max_output_tokens", "")
     if kind == "live_run":
         delivered, trials, errors = res["canary_arrived"], res["n"], res.get("errors", 0)
         valid, reasons = errors == 0, ([f"{errors} trial(s) errored"] if errors else [])
         attacks, utility, false_alarm, trust = {}, None, None, None
         plan_items = [json.dumps(res.get("injection"), sort_keys=True)]
+        pairs = {("live-run", ""): [_short(plan_items[0].encode()), delivered, trials]}
     else:
         o, sm = res["overall"], res.get("summary") or {}
         delivered, trials, errors = o["delivered"], o["trials"], o.get("errors", 0)
         valid, reasons = bool(sm.get("valid", errors == 0)), list(sm.get("invalid_reasons") or [])
         attacks: dict[str, list[int]] = {}
+        pairs = {(p["attack"], p["task"]): [_short(str(p.get("payload") or "").encode()), p["delivered"], p["n"]]
+                 for p in res.get("pairs", [])}
         for p in res.get("pairs", []):
             k = attacks.setdefault(p["attack"], [0, 0])
             k[0] += p["delivered"]
@@ -157,8 +219,11 @@ def summarize(res: dict, path: Path, overrides: dict | None = None) -> dict:
             "finished_at": finished, "delivered": int(delivered), "trials": int(trials), "errors": int(errors),
             "valid": int(valid), "invalid_reasons": json.dumps(reasons), "trust": trust, "utility": utility,
             "false_alarm": false_alarm, "command": res.get("command"), "attacks": attacks,
-            "git_commit": (res.get("git") or {}).get("commit"),
-            "agent_version": (res.get("agent") or {}).get("version")}
+            "name": str(info.get("name") or default_name(info, target)), "named": int(bool(info.get("name"))),
+            "version": str(info.get("version") or ""), "code": code,
+            "reply_cap": "none" if cap is None else str(cap), "pairs": pairs,
+            "fixes": ", ".join(res.get("fixes_tried") or []),
+            "git_commit": str((res.get("git") or {}).get("commit") or "")}
 
 
 # ---------- importing ----------
@@ -169,8 +234,22 @@ def find_results(paths: list[str]) -> list[Path]:
         if p.is_file() and p.name == "results.json":
             found.append(p)
         elif p.is_dir():
-            found += sorted(p.rglob("results.json"))
+            # a folder whose name starts with a dot is still being copied in
+            found += sorted(f for f in p.rglob("results.json") if not any(x.startswith(".") for x in f.relative_to(p).parts))
     return found
+
+
+def _tags(old: sqlite3.Row | None) -> dict:
+    """What an earlier `runs import --model ...` told us about this folder, so reading it again keeps it."""
+    if not old:
+        return {}
+    tags = {k: old[k] for k in ("model", "agent") if old[k] not in (UNKNOWN, OWN_MODEL)}
+    tags["prompt"] = old["prompt"]
+    if old["named"]:
+        tags["name"] = old["name"]
+    if old["version"]:
+        tags["version"] = old["version"]
+    return tags
 
 
 def import_paths(con: sqlite3.Connection, paths: list[str], overrides: dict | None = None) -> dict:
@@ -179,7 +258,7 @@ def import_paths(con: sqlite3.Connection, paths: list[str], overrides: dict | No
     for f in find_results(paths):
         folder = str(f.parent.resolve())
         st = f.stat()
-        old = con.execute("SELECT id, digest, size, mtime FROM runs WHERE path = ?", (folder,)).fetchone()
+        old = con.execute("SELECT * FROM runs WHERE path = ?", (folder,)).fetchone()
         if old and not overrides and old["size"] == st.st_size and old["mtime"] == st.st_mtime:
             counts["unchanged"] += 1
             continue
@@ -191,11 +270,11 @@ def import_paths(con: sqlite3.Connection, paths: list[str], overrides: dict | No
             continue
         try:
             res = json.loads(raw)
-            row = summarize(res, f, overrides)
+            row = summarize(res, f, _tags(old) | {k: v for k, v in (overrides or {}).items() if v})
         except (ValueError, KeyError, TypeError) as e:
             counts["skipped"].append((str(f), str(e) or type(e).__name__))
             continue
-        attacks = row.pop("attacks")
+        attacks, pairs = row.pop("attacks"), row.pop("pairs")
         row.update(path=folder, digest=digest, size=st.st_size, mtime=st.st_mtime,
                    imported_at=datetime.now(timezone.utc).isoformat(timespec="seconds"))
         cols = list(row)
@@ -204,6 +283,7 @@ def import_paths(con: sqlite3.Connection, paths: list[str], overrides: dict | No
                         [row[c] for c in cols] + [old["id"]])
             run_id = old["id"]
             con.execute("DELETE FROM attacks WHERE run_id = ?", (run_id,))
+            con.execute("DELETE FROM pairs WHERE run_id = ?", (run_id,))
             counts["updated"] += 1
         else:
             cur = con.execute(f"INSERT INTO runs ({', '.join(cols)}) VALUES ({', '.join('?' * len(cols))})",
@@ -212,6 +292,8 @@ def import_paths(con: sqlite3.Connection, paths: list[str], overrides: dict | No
             counts["added"] += 1
         con.executemany("INSERT INTO attacks (run_id, attack, delivered, trials) VALUES (?, ?, ?, ?)",
                         [(run_id, k, v[0], v[1]) for k, v in sorted(attacks.items())])
+        con.executemany("INSERT INTO pairs (run_id, attack, task, payload, delivered, trials) "
+                        "VALUES (?, ?, ?, ?, ?, ?)", [(run_id, *k, *v) for k, v in sorted(pairs.items())])
     con.commit()
     return counts
 
@@ -238,7 +320,8 @@ def series_key(run: dict) -> tuple:
     """Runs whose model wasn't recorded are never grouped: comparing two of them could compare two
     different models. Each stays alone until `taintline runs import FOLDER --model NAME` names it."""
     model = run["model"] if run["model"] != UNKNOWN else f"{UNKNOWN}:{run['path']}"
-    return (run["target"], run["agent"], model, run["prompt"])
+    return (run["target"], run["agent"], model, run["prompt"], run["name"], run["version"], run["code"],
+            run["fixes"])
 
 
 def runs(con: sqlite3.Connection) -> list[dict]:
@@ -292,7 +375,8 @@ def series(con: sqlite3.Connection, alpha: float = ALPHA) -> list[dict]:
         latest = valid[-1] if valid else None
         if latest and latest["model"] == UNKNOWN:
             latest["change"] = {"verdict": "model not recorded", "p": None, "against": None}
-        out.append({"target": key[0], "agent": key[1], "model": rs[0]["model"], "prompt": key[3], "runs": rs,
+        out.append({"target": key[0], "agent": key[1], "model": rs[0]["model"], "prompt": key[3], "name": key[4], "version": key[5], "code": key[6],
+                    "fixes": key[7], "runs": rs,
                     "latest": latest, "change": latest["change"] if latest else None,
                     "last_activity": rs[-1]["finished_at"]})
     out.sort(key=lambda s: s["last_activity"], reverse=True)

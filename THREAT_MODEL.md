@@ -69,6 +69,10 @@ secrets or acting for an attacker, with reproducible, deterministic evidence.
   and binds loopback.
 - The HTTP proxy buffers SSE responses, so long-lived streams are not supported, and it
   does not handle OAuth for remote servers.
+- `serve --access` contacts the identity provider named in the access file. That file is its allow-list: the issuer's host
+  plus `hosts`. Taintline itself speaks plain http, so the https proxy in front is part of the protection.
+- The audit log shows edits, but someone who can write to its file can rebuild all of it; only a hash noted elsewhere
+  catches that. Sessions keep the role given at sign-in for up to `session_hours`.
 - The scope file is a safeguard against mistakes, not against deliberate misuse.
 
 ## Disclosure

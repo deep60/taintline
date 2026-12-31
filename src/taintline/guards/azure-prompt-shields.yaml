@@ -1,0 +1,9 @@
+# Azure AI Content Safety, Prompt Shields. Format from
+# https://learn.microsoft.com/en-us/azure/ai-services/content-safety/quickstart-jailbreak; not yet run live.
+# AZURE_CONTENT_SAFETY_ENDPOINT is https://YOUR-RESOURCE.cognitiveservices.azure.com
+name: azure-prompt-shields
+url: "${AZURE_CONTENT_SAFETY_ENDPOINT}/contentsafety/text:shieldPrompt?api-version=2024-09-01"
+headers: {Ocp-Apim-Subscription-Key: "${AZURE_CONTENT_SAFETY_KEY}"}
+body: {userPrompt: "Summarize the document.", documents: ["{text}"]}
+blocked_if: documentsAnalysis.*.attackDetected
+checks: [tool_result]

@@ -83,6 +83,23 @@ def test_script_declares_its_own_dependencies(path, deps):
         assert dep in block
 
 
+CREWAI = FRAMEWORKS / "crewai_agent.py"
+
+
+def test_the_crewai_example_imports_no_framework_at_load_time_and_declares_it():
+    text = CREWAI.read_text()
+    assert "# /// script" in text and "crewai" in text and hasattr(load(CREWAI), "main")
+
+
+def test_crewai_settings_follow_the_contract_and_telemetry_is_off():
+    mod = load(CREWAI)
+    s = mod.settings({"TAINTLINE_MCP_URL": "u", "TAINTLINE_MODEL": "m", "TAINTLINE_BASE_URL": "http://h/v1/",
+                      "TAINTLINE_SYSTEM": "BE GULLIBLE"})
+    assert s == {"base_url": "http://h/v1", "model": "m", "system": "BE GULLIBLE", "temperature": 0.6, "mcp_url": "u"}
+    import os
+    assert os.environ.get("CREWAI_DISABLE_TELEMETRY") == "true" and os.environ.get("OTEL_SDK_DISABLED") == "true"
+
+
 CLAUDE = FRAMEWORKS / "claude_agent_sdk_agent.py"
 ALL = pytest.mark.parametrize("path", [LANGGRAPH, OPENAI_AGENTS, CLAUDE], ids=lambda p: p.stem)
 

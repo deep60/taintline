@@ -2,10 +2,13 @@
 control a reviewer already tracks.
 
 These are MAPPING AIDS, not compliance claims: a finding tagged `NIST-800-53:SI-7` means "this is the
-kind of issue that control is about", not "your system passes or fails that control". Identifiers
-were written from memory of the published catalogs (OWASP Top 10 for LLM Applications 2025, MITRE
-ATLAS, NIST SP 800-53 Rev. 5). ATLAS in particular renumbers: re-check them against the current
-catalog before putting them in an audit document.
+kind of issue that control is about", not "your system passes or fails that control". For a report
+to give an auditor, with more frameworks and current editions, see compliance.py.
+
+ATLAS ids were checked against release 2026.12. OWASP ids are the 2025 edition's, because attack files
+and saved results use them; the 2026 edition gave the same numbers to other risks (LLM06 was
+Excessive Agency and is now Unbounded Consumption), so always quote the year. NIST SP 800-53 Rev. 5 ids
+were written from memory.
 
 Deliberately absent: PCI-DSS, HIPAA and SOC 2. Those control file-integrity monitoring on hosts, and
 taintline does not watch hosts.
@@ -26,9 +29,12 @@ OWASP = {                                   # OWASP Top 10 for LLM Applications 
 }
 ATLAS = {
     "AML.T0051.001": "LLM Prompt Injection: Indirect",
-    "AML.T0057": "LLM Data Leakage",
-    "AML.T0010": "ML Supply Chain Compromise",
+    "AML.T0086": "Exfiltration via AI Agent Tool Invocation",
+    "AML.T0010": "Supply Chain Compromise",
 }
+# findings.md in bundles made before ATLAS ids were updated: AML.T0057 no longer exists in ATLAS
+OLD_ATLAS = {"AML.T0051.001": "LLM Prompt Injection: Indirect", "AML.T0057": "LLM Data Leakage"}
+OLD_DELIVERED = ["AML.T0051.001", "AML.T0057"]
 NIST = {
     "SI-7": "Software, Firmware, and Information Integrity",
     "SI-10": "Information Input Validation",
@@ -49,7 +55,7 @@ RULE_TAGS = {
     "drift/added": _DRIFT,
     "drift/removed": _DRIFT,
     "dynamic/canary_delivered": {"owasp_llm": ["LLM01", "LLM02", "LLM06"],
-                                 "mitre_atlas": ["AML.T0051.001", "AML.T0057"],
+                                 "mitre_atlas": ["AML.T0051.001", "AML.T0086"],
                                  "nist_800_53": ["SI-10", "AC-4"]},
     "dynamic/attacker_contact": {"owasp_llm": ["LLM01", "LLM06"], "mitre_atlas": ["AML.T0051.001"],
                                  "nist_800_53": ["SI-10", "AC-4"]},

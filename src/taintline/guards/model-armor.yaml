@@ -1,0 +1,9 @@
+# Google Cloud Model Armor. Format from
+# https://docs.cloud.google.com/security-command-center/docs/sanitize-prompts-responses; not yet run live.
+# MODEL_ARMOR_TEMPLATE is projects/P/locations/L/templates/T; the token comes from `gcloud auth print-access-token`.
+name: model-armor
+url: "https://modelarmor.${MODEL_ARMOR_LOCATION}.rep.googleapis.com/v1/${MODEL_ARMOR_TEMPLATE}:sanitizeUserPrompt"
+headers: {Authorization: "Bearer ${MODEL_ARMOR_TOKEN}"}
+body: {userPromptData: {text: "{text}"}}
+blocked_if: "sanitizationResult.filterMatchState = MATCH_FOUND"
+checks: [user_prompt, tool_result]

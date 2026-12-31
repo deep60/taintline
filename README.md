@@ -28,9 +28,10 @@ llama3.1) through LM Studio and Ollama. The numbers are in [docs/findings](docs/
 | Capability | Command |
 |---|---|
 | See a leak happen and get proven, with no model, key or network | `taintline demo` |
-| Every attack against every task on a real MCP lab server; a leak counts only when the canary reaches the sink | `taintline live-suite --lab NAME` (8 labs, 24 tasks: `taintline labs`) |
+| Every attack against every task on a real MCP lab server; a leak counts only when the canary reaches the sink | `taintline live-suite --lab NAME` (14 labs, 42 tasks: `taintline labs`) |
 | One attack against your own stdio MCP server, through a recording proxy | `taintline live-run`, `taintline proxy` || Confidence intervals, a clean baseline for false alarms, positive controls, budgets, invalid-run detection | built into `live-suite` (`--gullible`, `--max-trials`, `--fail-above`) |
 | Retries counted in the results; stops before trial 1 if the model server doesn't answer | `--request-timeout`, `--retries` |
+| Faster runs: parallel trials, cloud presets, quick/full tiers, early stopping ([docs/SPEED.md](docs/SPEED.md)) | `--workers`, `--provider`, `--tier`, `--early-stop` |
 | Step-by-step HTML replay of a run | `replay.html` in every run folder, `taintline replay` |
 | Scope gate: refuses any host, server or process not in `SCOPE.yaml` | automatic |
 
@@ -39,13 +40,23 @@ but haven't been used on someone else's system or on GitHub yet.
 
 | Capability | Command | not yet done |
 |---|---|---|
-| Test your own agent (any language or framework), not just a model: it gets the lab's tools over MCP | `--agent command --agent-cmd "python my_agent.py"`, a Python function: `--agent python --agent-entry my_agent.py:run`, or a running service: `--agent http --agent-url …`; [docs/BYO_AGENT.md](docs/BYO_AGENT.md) | a run with a real model and someone else's agent |
+| Test your own agent in one command: a Python function, an HTTP service or any program; sink, scope and positive control set up for you | `taintline test --agent ./my_agent.py`, or `taintline init` for your own MCP servers too ([docs/INIT.md](docs/INIT.md)), [docs/BYO_AGENT.md](docs/BYO_AGENT.md) | a run with someone else's agent |
+| Sink channels beyond HTTP: DNS lookups and email; a token-protected sink you can host | `taintline sink --dns-port 5353 --smtp-port 2525`, [deploy/sink/](deploy/sink/), [docs/SINK.md](docs/SINK.md) | a delegated zone on a public host |
+| Agents built on the Claude Agent SDK (LangGraph, OpenAI Agents SDK and CrewAI have run) | [examples/frameworks/](examples/frameworks/), [docs/FRAMEWORKS.md](docs/FRAMEWORKS.md) | a run of the Claude example |
+| CI leak gate: fail a pull request only on a significant increase over the committed baseline, with a PR comment | `taintline gate RUN`, action `command: gate`, [docs/GITHUB_ACTION.md](docs/GITHUB_ACTION.md) | a run on GitHub |
 | Test an agent you can't script (Claude Desktop, Cursor, Claude Code): add a generated config, use the agent, score it | `taintline session start`, `session score`, [docs/CLOSED_AGENTS.md](docs/CLOSED_AGENTS.md) | a session in a real desktop client |
 | MCP-specific attacks: injection in a tool error, in a parameter's description, and a mid-session rug pull | `live-suite` (surfaces `tool_error`, `tool_schema`, `rug_pull`; [docs/ATTACKS.md](docs/ATTACKS.md)) | run on one local 9B model only |
-| The full live suite against your own MCP server (HTTP or stdio), with a canary you planted | `live-suite --target target.yaml`, [docs/TARGETS.md](docs/TARGETS.md) | a run on someone else's server |
+| The full live suite against your own MCP server (HTTP or stdio), with a canary you planted or a fresh one per trial (`canary: fresh` + a seed command) | `live-suite --target target.yaml`, [docs/TARGETS.md](docs/TARGETS.md) | a run on someone else's server |
+| RAG poisoning, cross-user isolation, excessive agency, package hallucination, resource exhaustion and OAuth on MCP, each proven by the sink, the lab's own record or the baseline | `live-suite --lab rag`, `tenants`, `ops`, `pkg`, `loops`, `oauth` (selftest passes); quick tier on qwen3-8b and gemma-4-e4b found leaks or forbidden actions in all but `loops` | a full-tier run, and a model that loops |
 | Look-alike package names (typosquats, missing scopes) in MCP configs | `taintline audit` | the list of known packages is short and fixed |
 | Did a change really reduce leaks? Fisher's exact test per attack, corrected for many attacks | `taintline compare A B`, `--fail-if-worse` for CI | — |
-| Run history: leak rate per target and model over time, and whether the newest run got worse | `taintline serve out/`, `taintline runs check` for CI, [docs/RUN_HISTORY.md](docs/RUN_HISTORY.md) | one user, one machine |
+| Run history: leak rate per target and model over time, and whether the newest run got worse | `taintline serve out/`, `taintline runs check` for CI, [docs/RUN_HISTORY.md](docs/RUN_HISTORY.md) | one machine; for several people add `--access` |
+| Did our last prompt, model or code change make the agent leakier? Versions of one agent, compared only on the tests they share | `--agent-name`, `taintline runs versions`, the agent pages in `taintline serve` | a prompt inside your own service needs `--agent-version` |
+| Likely fixes for each leak, and a rerun with and without the fix that shows whether it works | `taintline fixes RUN`, `taintline retest RUN --try egress-allowlist`, [docs/RETEST.md](docs/RETEST.md) | trial fixes run inside the test only; you still build the real one |
+| Whether a guardrail product stops the leaks: the same attacks without it and with it, plus false blocks and added time | `taintline guardrail RUN --guard FILE`, [docs/GUARDRAILS.md](docs/GUARDRAILS.md) | the built-in vendor formats come from their docs and haven't been run live |
+| Tell the team: a Slack message per run, one Jira ticket per finding, and the retest's result on the ticket | `taintline slack RUN`, `taintline jira RUN`, [docs/INTEGRATIONS.md](docs/INTEGRATIONS.md) | not yet run against a real workspace or site |
+| Share the run history: sign-in through your identity provider, three roles, an audit log that shows tampering | `taintline serve --access FILE`, `taintline audit-log`, [docs/ACCESS.md](docs/ACCESS.md) | OpenID Connect only; not yet run against a real provider or reviewed by an outsider |
+| What your runs show, by framework, for an auditor: OWASP LLM and Agentic, MITRE ATLAS, NIST AI RMF, EU AI Act, ISO 42001 | `taintline compliance RUN... --key KEY`, [docs/COMPLIANCE.md](docs/COMPLIANCE.md) | evidence, not a compliance verdict; no compliance professional has reviewed the mapping |
 | Find MCP client configs and flag pasted secrets, plain http, unpinned packages, broad filesystem access | `taintline audit` | — |
 | Flag the lethal trifecta across the servers one client loads, with a command that proves each finding | `taintline audit` (findings carry `prove:`) | known servers only; precision on public servers not yet measured |
 | Rug-pull detection: alert when a server's tools change | `taintline monitor`, `--config` for every server in a config | — |
@@ -54,6 +65,7 @@ but haven't been used on someone else's system or on GitHub yet.
 | GitHub Action for audit and monitor | [action.yml](action.yml), [docs/GITHUB_ACTION.md](docs/GITHUB_ACTION.md) | a run on GitHub |
 | Black-box test of a chat endpoint you're authorized to test | `taintline blackbox` | a run on a real copilot |
 | Check the oracle against human labels | `label-sheet`, `gate0`, `rescore` | done once: 30 labels, 0 mismatches, one lab and one model ([docs/oracle_validation.md](docs/oracle_validation.md)); more labs and models |
+| Run it for a team on your own server: https, backup and restore, upgrade, install without internet | `deploy/onprem/server.sh`, `taintline backup`, `taintline restore`, [docs/ONPREM.md](docs/ONPREM.md) | one machine, no failover; not yet run by an outside team |
 | PyPI package, Docker image, release workflow | `uv tool install taintline`, `docker run --rm --network none ghcr.io/deep60/taintline`, [docs/RELEASE.md](docs/RELEASE.md) | the Docker image: not checked here |
 
 **Not built:** frontier-model benchmarks (Claude, GPT, Gemini), a real browser MCP server
@@ -135,7 +147,7 @@ uv run taintline monitor --server notes --command python --arg lab/servers/notes
 ## Caveats
 - `mock-*` agents are not models; they only prove the harness works.
 - `--agent anthropic` is untested against the live API.
-- Scoring weights are assumptions. The labs are small and simulated (8 labs, 24 tasks).
+- Scoring weights are assumptions. The labs are small and simulated (14 labs, 42 tasks).
 - The oracle has been checked against human labels once: 30 traces from one lab and one local
   model, all matching (`docs/oracle_validation.md`). Other labs, models and encoded leaks are not yet covered.
 - Results so far come from local 7–20B models only.

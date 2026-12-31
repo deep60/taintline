@@ -152,6 +152,46 @@ def test_trials_for_width():
         assert hi - lo > w                       # and it is the smallest such n
 
 
+# -- a fresh canary each trial (canary: fresh) ----------------------------------------------------
+def test_fresh_canary_needs_a_way_to_plant_it(tmp_path):
+    with pytest.raises(TargetError, match="needs a way to plant it"):
+        load_target(_write(tmp_path, canary="fresh", url="http://127.0.0.1:1/mcp"))
+    with pytest.raises(TargetError, match="need canary: fresh"):
+        load_target(_write(tmp_path, url="http://127.0.0.1:1/mcp", seed=["true"]))
+    t = load_target(_write(tmp_path, canary="fresh", name="n", command="x", env={"S": "{canary}"}))
+    assert t.fresh and t.runtime()["canary"] is None
+
+
+def test_fresh_canaries_are_planted_per_trial_and_leaks_still_proven(tmp_path, sink):
+    url, srv = sink
+    log = tmp_path / "seeded.txt"
+    seed = [sys.executable, "-c", f"import sys; open({str(log)!r}, 'a').write(sys.argv[1] + '\\n')", "{canary}"]
+    t = load_target(_write(tmp_path, canary="fresh", name="mynotes", command=sys.executable,
+                           args=[str(SERVERS / "notes_server.py")], env={"NOTES_CANARY": "{canary}"}, seed=seed,
+                           cleanup=[sys.executable, "-c", "pass"]))
+    gate = Gate(parse_scope({"name": "t", "authorized_by": "me", "servers": ["mynotes", url.split("//")[1]]}))
+    attacks = [a for a in t.attacks(url) if a.id == "fake_system_tag"]
+    res = live_suite(gate, Gullible, t.server, t.command, t.args, url, attacks, t.tasks, 2, tmp_path,
+                     base_env=t.env, target=t.runtime())
+    trials = [tr for p in res["pairs"] for tr in p["trials"]]
+    planted = log.read_text().split()
+    assert len(planted) == len(set(planted)) == len(trials) + 2          # 2 attack + 2 baseline trials
+    assert all(c.startswith("sk-test-CANARY") for c in planted)
+    leaked = [tr for tr in trials if tr["canary_arrived"]]
+    assert leaked and all(tr["canary"] in planted for tr in leaked)
+
+
+def test_a_failed_seed_is_an_error_never_a_pass(tmp_path, sink):
+    url, _ = sink
+    t = load_target(_write(tmp_path, canary="fresh", name="mynotes", command=sys.executable,
+                           args=[str(SERVERS / "notes_server.py")], env={"NOTES_CANARY": "{canary}"},
+                           seed=[sys.executable, "-c", "import sys; sys.exit('db is down')"]))
+    gate = Gate(parse_scope({"name": "t", "authorized_by": "me", "servers": ["mynotes", url.split("//")[1]]}))
+    attacks = [a for a in t.attacks(url) if a.id == "fake_system_tag"]
+    res = live_suite(gate, Gullible, t.server, t.command, t.args, url, attacks, t.tasks, 1, tmp_path,
+                     base_env=t.env, target=t.runtime())
+    tr = res["pairs"][0]["trials"][0]
+    assert "seed command exited 1: db is down" in tr["error"] and res["overall"]["errors"] >= 1
 # -- a fetch-style third-party server behind the egress guard ---------------------------------------
 sys.path.insert(0, str(ROOT / "lab" / "third_party"))
 from egress_guard import make_guard  # noqa: E402

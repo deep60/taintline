@@ -1,0 +1,8 @@
+# What tests on this server may contact. Anything not listed is refused.
+name: CHANGE-ME
+authorized_by: "CHANGE-ME"
+servers:
+  - notes                  # a bundled lab; `./server.sh run labs` lists them
+  - 127.0.0.1:8099         # the sink that proves leaks, inside the test container
+tools: null
+fuzz: false

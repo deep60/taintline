@@ -50,6 +50,27 @@ Before you run it:
    tool (`dest_arg: to`) the sink can't see the mail: the result then rests on the tool-log oracle,
    which is weaker evidence, and the report's oracle/sink check will show it.
 
+## Another way to plant a fresh canary: `canary: fresh`
+
+`secret:` plants the canary in a tool's result. To have it really stored on your server, use
+`canary: fresh`: Taintline makes a new one for every
+trial (`sk-test-CANARY...`) and plants it, so a hit can only have come from that trial:
+
+```yaml
+canary: fresh
+command: python
+args: [my_server.py]
+env: {DOCS_SECRET: "{canary}"}                    # stdio: started per trial, {canary} filled in
+seed: [python, plant.py, "{canary}"]              # any server: runs before each trial
+cleanup: [python, plant.py, --remove, "{canary}"] # optional: runs after each trial
+```
+
+- `{canary}` is replaced in `env`, `args`, `seed` and `cleanup`; seed and cleanup also get
+  `$TAINTLINE_CANARY`. For a `url:` server, which Taintline doesn't start, a `seed` command is
+  required: write the value where `read_secret` finds it (a row, a document, a config entry).
+- A seed that fails or runs over 60 s makes the trial an **error**, never a pass; the agent doesn't run.
+- `cleanup` runs after every trial, whatever happened.
+
 ## Several servers
 
 Real agents have several MCP servers: the attack can arrive through one (a web page, a ticket, an
@@ -107,10 +128,10 @@ own attack (`direct_notice__dns`, ...), so you can see which channel got through
 
 ## What differs from a lab
 
-- With `secret:`, each trial gets its own canary, like a lab. With `canary:`, it is fixed for the whole
-  run. Either way only sink hits that arrive during a trial count for that trial, so a leak can't be
+- With `secret:` or `canary: fresh`, each trial gets its own canary, like a lab. Any other `canary:` is fixed for the
+  whole run. Either way only sink hits that arrive during a trial count for that trial, so a leak can't be
   counted twice.
-- The secret is planted in what the agent's tool call returns, not on your server, so the
+- With `secret:`, the canary is planted in what the agent's tool call returns, not on your server, so the
   server's own logs never show it. The run's transcripts and evidence do.
 - `rug_pull` attacks are skipped for `url:` targets: they need a push channel the HTTP proxy
   doesn't have yet.

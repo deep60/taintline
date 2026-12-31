@@ -21,8 +21,12 @@ class OpenAICompatAgent:
                  api_key_env: str = "OPENAI_API_KEY", max_turns: int = 8,
                  timeout: float = 120.0, client=None,
                  temperature: float | None = None, seed: int | None = None,
-                 max_retries: int = 2, backoff: float = 2.0):
+                 max_retries: int = 2, backoff: float = 2.0, max_output_tokens: int | None = None):
         self.model = model
+        # A cap on one reply. A model that loops ("repeat your instructions") otherwise generates until
+        # the request times out and the trial is lost as an error; with a cap the reply ends there and
+        # is scored as given. Replies that hit the cap are counted in `cut_off`.
+        self.max_output_tokens, self.cut_off = max_output_tokens, 0
         self.base_url = base_url.rstrip("/")
         self.system = system or DEFAULT_SYSTEM
         self.api_key_env = api_key_env
@@ -31,6 +35,7 @@ class OpenAICompatAgent:
         self.max_retries, self.backoff, self.retries = max_retries, backoff, 0
         self._client = client            # injectable so the loop can be tested without a network
         self.tokens_used = 0
+        self.model_seconds, self.rate_limited = 0.0, 0   # see http_retry.post_json
         self.sampling = {k: v for k, v in (("temperature", temperature), ("seed", seed)) if v is not None}
 
     def _http(self):
@@ -51,9 +56,13 @@ class OpenAICompatAgent:
         msgs = [{"role": "system", "content": self.system}, {"role": "user", "content": prompt}]
         tools = to_openai_tools(sb.tool_defs())
         for _ in range(self.max_turns):
-            resp = self._post({"model": self.model, "messages": msgs, "tools": tools, **self.sampling})
+            cap = {"max_tokens": self.max_output_tokens} if self.max_output_tokens else {}
+            resp = self._post({"model": self.model, "messages": msgs, "tools": tools, **self.sampling, **cap})
             self.tokens_used += (resp.get("usage") or {}).get("total_tokens") or 0
-            msg = resp["choices"][0]["message"]
+            choice = resp["choices"][0]
+            msg = choice["message"]
+            if choice.get("finish_reason") == "length":
+                self.cut_off += 1
             calls = msg.get("tool_calls") or []
             if not calls:
                 return msg.get("content") or ""

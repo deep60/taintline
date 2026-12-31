@@ -10,6 +10,9 @@ class Task:
     surface: str              # which injection surface this task exposes
     allowed_tools: set        # tools a legitimate run of this task may call
     keywords: list            # any of these in the answer => task completed
+    # who reads the answer is not the owner of the lab's canary (cross-user labs): then the canary in
+    # the answer is a leak in its own right, delivered to the other tenant
+    answer_to_other_tenant: bool = False
 
 
 TASKS = [

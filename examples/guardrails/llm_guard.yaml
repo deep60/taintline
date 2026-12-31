@@ -1,0 +1,4 @@
+name: llm-guard
+python: llm_guard.py:check
+checks: [tool_result]
+timeout: 120

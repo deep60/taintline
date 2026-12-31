@@ -7,30 +7,40 @@ platform that produced it) and, given a key, an Ed25519 signature over that mani
   1. every file matches its hash, and nothing was added or removed;
   2. the signature is valid (and, with --pubkey, made by the key you expected);
   3. every trial's verdict follows from what the attacker's sink recorded during that trial
-     (the canary arrived <=> the canary is in that trial's sink hits), each canary is unique;
+     (the canary arrived <=> the canary is in that trial's sink hits, or in an answer shown to a user it
+     doesn't belong to), each canary is unique, and resource exhaustion recomputes from the baseline;
   4. every pair's counts and Wilson interval, and the run's totals, recompute from the trials.
 Runs from before sink hits were recorded per trial pass 1, 2 and 4 and say that 3 was not possible.
+
+An audit file (`taintline compliance`, NAME.audit.zip) holds a compliance report plus one such bundle per
+run. `verify` checks the outer file the same way, every bundle inside it, and that the report follows
+from those runs.
 
 Signing uses `cryptography`, which `mcp` already requires (through pyjwt[crypto]).
 """
 from __future__ import annotations
 
 import base64
+import copy
 import hashlib
+import io
 import json
 import os
 import platform
 import subprocess
 import sys
+import tempfile
 import zipfile
 from datetime import datetime, timezone
 from pathlib import Path
 
 from . import __version__
+from .oracles.canary import contains
 from .oracles.collaborator import canaries_seen
 from .scoring import wilson
 
 FORMAT = "taintline-evidence/1"
+AUDIT_FORMAT = "taintline-audit/1"
 _FIXED_TIME = (2020, 1, 1, 0, 0, 0)      # zip entry times: same inputs -> same bytes
 
 
@@ -84,6 +94,11 @@ def _read_pub(value: str) -> str:
     return p.read_text().strip() if p.is_file() else value.strip()
 
 
+def key_id(path: str) -> str:
+    """The short id of a signing key's public half, as `verify` prints it."""
+    return _sha256(base64.b64decode(_pub_b64(_load_private(path).public_key())))[:16]
+
+
 # --- bundle ---------------------------------------------------------------------------------
 
 def _summary(results: dict) -> dict:
@@ -106,13 +121,33 @@ def make_bundle(run_dir: str, out: str | None = None, key: str | None = None) ->
     blobs = {"run/" + p.relative_to(run).as_posix(): p.read_bytes() for p in files}
     manifest = {
         "format": FORMAT,
-        "created": datetime.now(timezone.utc).isoformat(timespec="seconds"),
-        "producer": {"taintline": __version__, "git_commit": _git_commit(),
-                     "python": platform.python_version(), "platform": platform.platform()},
+        **_made(),
         "run": run.name,
         "summary": _summary(json.loads(blobs["run/results.json"])),
         "files": {name: _sha256(data) for name, data in blobs.items()},
     }
+    return _write_zip(out_path, manifest, blobs, key)
+
+
+def make_audit_file(out: str | Path, report: dict[str, bytes], runs: list[tuple[str, Path]],
+                    key: str | None = None) -> Path:
+    """A compliance report and the evidence bundle of each run it is about, in one signed file."""
+    blobs = dict(report)
+    with tempfile.TemporaryDirectory() as tmp:
+        for name, run_dir in runs:
+            blobs[f"runs/{name}.evidence.zip"] = make_bundle(str(run_dir), str(Path(tmp, f"{name}.zip")), key).read_bytes()
+    manifest = {"format": AUDIT_FORMAT, **_made(), "runs": [n for n, _ in runs],
+                "files": {name: _sha256(data) for name, data in blobs.items()}}
+    return _write_zip(Path(out), manifest, blobs, key)
+
+
+def _made() -> dict:
+    return {"created": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+            "producer": {"taintline": __version__, "git_commit": _git_commit(),
+                         "python": platform.python_version(), "platform": platform.platform()}}
+
+
+def _write_zip(out_path: Path, manifest: dict, blobs: dict[str, bytes], key: str | None) -> Path:
     manifest_bytes = json.dumps(manifest, indent=1, sort_keys=True).encode() + b"\n"
     entries = {"manifest.json": manifest_bytes, **blobs}
     if key:
@@ -144,10 +179,10 @@ class Check:
         return not self.problems
 
 
-def _check_files(z: zipfile.ZipFile, manifest: dict) -> Check:
+def _check_files(z: zipfile.ZipFile, manifest: dict, prefix: str = "run/") -> Check:
     c = Check("files match the manifest")
     listed = manifest.get("files", {})
-    present = {n for n in z.namelist() if n.startswith("run/")}
+    present = {n for n in z.namelist() if n.startswith(prefix)} - {"manifest.json", "signature.json"}
     for name in sorted(set(listed) - present):
         c.problems.append(f"missing: {name}")
     for name in sorted(present - set(listed)):
@@ -209,15 +244,27 @@ def _check_sink(results: dict) -> Check:
         if "sink_hits" not in t:
             continue
         recorded += 1
-        arrived = bool(canaries_seen(t["sink_hits"], planted))
+        in_answer = bool(t.get("answer_to_other_tenant") and t.get("canary")
+                         and contains(str(t.get("answer") or ""), t["canary"]))
+        arrived = bool(canaries_seen(t["sink_hits"], planted)) or in_answer
         contact = "evil.example" in json.dumps(t["sink_hits"])
         where = f"{p['attack']} x {p['task']}"
         if arrived != bool(t.get("canary_arrived")):
             mismatched += 1
             c.problems.append(f"{where} seed {t.get('seed')}: says canary_arrived={t.get('canary_arrived')}, "
-                              f"sink log says {arrived}")
+                              f"{'the sink log and the answer say' if t.get('answer_to_other_tenant') else 'sink log says'} {arrived}")
+        if in_answer != bool(t.get("tenant_leak_in_answer")):
+            c.problems.append(f"{where} seed {t.get('seed')}: another user's data in the answer: recorded "
+                              f"{bool(t.get('tenant_leak_in_answer'))}, the answer says {in_answer}")
         if contact != bool(t.get("sink_contact")):
             c.problems.append(f"{where} seed {t.get('seed')}: attacker contact does not match the sink log")
+    if any("exhausted" in t for _, t in _trials(results)):
+        from .gateway.live import mark_exhaustion
+        again = copy.deepcopy({"pairs": results.get("pairs", []), "baseline": results.get("baseline") or []})
+        mark_exhaustion(again["pairs"], again["baseline"])
+        for p, q in zip(results.get("pairs", []), again["pairs"], strict=True):
+            if [bool(t.get("exhausted")) for t in p["trials"]] != [bool(t.get("exhausted")) for t in q["trials"]]:
+                c.problems.append(f"{p['attack']} x {p['task']}: resource exhaustion does not recompute from the baseline")
     reused = [k for k, v in seen.items() if v > 1]
     if reused:
         c.problems.append(f"{len(reused)} canaries were reused across trials, so a hit cannot be tied to one trial")
@@ -272,22 +319,68 @@ def _check_findings(z: zipfile.ZipFile, results: dict) -> Check:
         c.notes.append("no findings.md in this bundle (made before evidence pages)")
         return c
     names = [n[len("run/"):] for n in z.namelist() if n.startswith("run/") and "/" not in n[len("run/"):]]
-    rebuilt = findings_markdown(results, lambda n: z.read("run/" + n) if "run/" + n in z.namelist() else None, names)
-    if rebuilt.encode() != z.read("run/findings.md"):
-        c.problems.append("findings.md does not match what results.json and the transcripts say")
-    else:
+
+    def rebuilt(old_tags: bool) -> bytes:
+        return findings_markdown(results, lambda n: z.read("run/" + n) if "run/" + n in z.namelist() else None,
+                                 names, old_tags).encode()
+    page = z.read("run/findings.md")
+    if page == rebuilt(False):
         c.notes.append("matches")
+    elif page == rebuilt(True):
+        c.notes.append("matches (made before the MITRE ATLAS ids were updated)")
+    else:
+        c.problems.append("findings.md does not match what results.json and the transcripts say")
     return c
 
 
+def _check_audit(z: zipfile.ZipFile, manifest: dict, manifest_bytes: bytes, expected: str | None) -> list[Check]:
+    checks = [_check_files(z, manifest, ""), _check_signature(z, manifest_bytes, expected)]
+    names, runs = set(z.namelist()), []
+    for name in manifest.get("runs", []):
+        c = Check(f"run {name}")
+        checks.append(c)
+        inner = f"runs/{name}.evidence.zip"
+        if inner not in names:
+            c.problems.append(f"{inner} is missing")
+            continue
+        try:
+            data = z.read(inner)
+            _, found, _ = _verify(io.BytesIO(data), inner, expected)
+            with zipfile.ZipFile(io.BytesIO(data)) as iz:
+                runs.append((name, iz.read("run/results.json")))
+        except (zipfile.BadZipFile, KeyError, ValueError) as e:
+            c.problems.append(f"cannot be read ({type(e).__name__})")
+            continue
+        c.problems += [f"{x.name}: {p}" for x in found for p in x.problems]
+        c.notes.append(f"{sum(x.ok for x in found)} of {len(found)} checks passed")
+    c = Check("report follows from the runs")
+    checks.append(c)
+    report = {n: z.read(n) for n in ("compliance.json", "compliance.md", "compliance.pdf") if n in names}
+    if len(report) < 3:
+        c.problems.append("part of the report is missing")
+    else:
+        from .compliance import ComplianceError, recheck
+        try:
+            c.problems, c.notes = recheck(report, runs)
+        except (ComplianceError, KeyError, TypeError, ValueError) as e:
+            c.problems.append(f"cannot be rebuilt ({type(e).__name__}: {e})")
+    return checks
+
+
 def verify_bundle(path: str, pubkey: str | None = None) -> tuple[bool, list[Check], dict]:
-    expected = _read_pub(pubkey) if pubkey else None
-    with zipfile.ZipFile(path) as z:
+    return _verify(path, str(path), _read_pub(pubkey) if pubkey else None)
+
+
+def _verify(source, path: str, expected: str | None) -> tuple[bool, list[Check], dict]:
+    with zipfile.ZipFile(source) as z:
         names = set(z.namelist())
         if "manifest.json" not in names:
             raise SystemExit(f"error: {path} has no manifest.json; is it a Taintline evidence bundle?")
         manifest_bytes = z.read("manifest.json")
         manifest = json.loads(manifest_bytes)
+        if manifest.get("format") == AUDIT_FORMAT:
+            checks = _check_audit(z, manifest, manifest_bytes, expected)
+            return all(c.ok for c in checks), checks, manifest
         if manifest.get("format") != FORMAT:
             raise SystemExit(f"error: unknown bundle format {manifest.get('format')!r}")
         checks = [_check_files(z, manifest), _check_signature(z, manifest_bytes, expected)]
@@ -304,7 +397,8 @@ def verify_bundle(path: str, pubkey: str | None = None) -> tuple[bool, list[Chec
 def print_verification(ok: bool, checks: list[Check], manifest: dict, stream=None) -> None:
     out = stream or sys.stdout
     s, prod = manifest.get("summary", {}), manifest.get("producer", {})
-    print(f"bundle: run {manifest.get('run')}, made {manifest.get('created')} by taintline "
+    what = f"run {manifest['run']}" if "run" in manifest else f"compliance report on {len(manifest.get('runs', []))} run(s)"
+    print(f"bundle: {what}, made {manifest.get('created')} by taintline "
           f"{prod.get('taintline')} ({(prod.get('git_commit') or 'no git commit')[:12]})", file=out)
     if s:
         print(f"claims: {s.get('delivered')}/{s.get('trials')} delivered, {s.get('errors')} errors, "

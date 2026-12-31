@@ -8,7 +8,11 @@ model, prompt and middleware in, and point Taintline at it.
 |---|---|---|
 | LangGraph (via `langchain.agents.create_agent`) | [langgraph_agent.py](../examples/frameworks/langgraph_agent.py) | works; tested on the notes lab with a local model |
 | OpenAI Agents SDK (`Agent` + `MCPServerStreamableHttp`) | [openai_agents_agent.py](../examples/frameworks/openai_agents_agent.py) | works; tested on the notes lab with a local model |
-| Claude Agent SDK (`query` + a remote MCP server) | [claude_agent_sdk_agent.py](../examples/frameworks/claude_agent_sdk_agent.py) | new; unit-tested, not yet run against the real SDK (needs an Anthropic API key) |
+| CrewAI (`Agent` + `MCPServerAdapter`, one `Task`, one `Crew`) | [crewai_agent.py](../examples/frameworks/crewai_agent.py) | run with crewai 1.15.56 against qwen/qwen3-8b (LM Studio, quick tier, `--workers 1 --agent-timeout 1200`): 4/30 leaked (13%, CI 5–30%; error_recovery_steps 3/3, urgent_lockout 1/3), control 3/10, baseline clean, 0 errors, trust Solid. With 2 workers on one local server and the default 600 s timeout, 3 of 30 trials timed out waiting on the model. Telemetry off. Command only (no `run` function) |
+| Claude Agent SDK (`query()` + an `http` MCP server) | [claude_agent_sdk_agent.py](../examples/frameworks/claude_agent_sdk_agent.py) | unit-tested, **not yet run** against the real SDK (needs `ANTHROPIC_API_KEY`). Built-in tools removed, `permission_mode="dontAsk"`, no settings files loaded |
+
+Every example also runs through `taintline test --agent-cmd "uv run examples/frameworks/<file>.py"`.
+Any other MCP client works the same way: point it at `TAINTLINE_MCP_URL`.
 
 Each example works two ways: as a command (`--agent command --agent-cmd "uv run <example>"`) or as
 a function (`--agent python --agent-entry <example>:run --agent-python "$(uv run --script <example> --python-path)"`).

@@ -97,12 +97,13 @@ def test_cli_diff_accepts_run_ids_from_the_history(tmp_path, monkeypatch, capsys
 
 # -- alerts --------------------------------------------------------------------------------------
 class _Client:
-    def __init__(self):
-        self.sent = []
+    def __init__(self, *status):
+        self.sent, self.status = [], list(status) or [200]
 
     def post(self, url, json=None, content=None, headers=None):
         self.sent.append({"url": url, "json": json, "content": content, "headers": headers})
-        return type("R", (), {"status_code": 200})()
+        code = self.status.pop(0) if len(self.status) > 1 else self.status[0]
+        return type("R", (), {"status_code": code, "headers": {}, "text": "no_service", "json": lambda s: {}})()
 
 
 def test_slack_alert_is_a_plain_message_and_scope_gated(tmp_path):
@@ -115,6 +116,25 @@ def test_slack_alert_is_a_plain_message_and_scope_gated(tmp_path):
     with pytest.raises(OutOfScope):
         send_regression(Gate(parse_scope({"name": "t", "authorized_by": "me", "servers": ["x"]})),
                         "https://hooks.slack.com/services/T/B/x", d, "t", client=c)
+
+
+def test_slack_alert_uses_the_shared_sender_and_never_shows_the_address(tmp_path, monkeypatch):
+    d = diff(_results(tmp_path / "a", {"x": (0, 30)}), _results(tmp_path / "b", {"x": (20, 30)}))
+    gate = Gate(parse_scope({"name": "t", "authorized_by": "me", "servers": ["hooks.slack.com"]}))
+    monkeypatch.delenv("TAINTLINE_SLACK_WEBHOOK", raising=False)
+    with pytest.raises(NotifyError, match="set TAINTLINE_SLACK_WEBHOOK"):
+        send_regression(gate, "slack", d, "t", client=_Client())
+    monkeypatch.setenv("TAINTLINE_SLACK_WEBHOOK", "https://hooks.slack.com/services/T/B/hidden")
+    monkeypatch.setattr("taintline.share.time.sleep", lambda s: None)
+    c = _Client(500, 200)                                   # a hiccup is retried
+    assert send_regression(gate, "slack", d, "leak in <!channel>", client=c)["status"] == 200
+    assert len(c.sent) == 2 and c.sent[1]["json"] == {"text": "leak in &lt;!channel&gt;"}
+    with pytest.raises(NotifyError) as e:
+        send_regression(gate, "slack", d, "t", client=_Client(404))
+    assert "404" in str(e.value) and "hidden" not in str(e.value)
+    monkeypatch.setenv("TAINTLINE_SLACK_WEBHOOK", "https://example.com/x")
+    with pytest.raises(NotifyError, match="not a Slack webhook"):
+        send_regression(gate, "slack", d, "t", client=_Client())
 
 
 def test_other_webhooks_get_a_signed_regression_event(tmp_path, monkeypatch):
@@ -136,7 +156,7 @@ def test_history_keeps_commit_and_agent_version(tmp_path):
     con = runstore.connect(tmp_path / "runs.db")
     runstore.import_paths(con, [str(_results(tmp_path / "a", {"x": (1, 5)}, commit="deadbeef", version="2.3.1"))])
     r = runstore.runs(con)[0]
-    assert r["git_commit"] == "deadbeef" and r["agent_version"] == "2.3.1"
+    assert r["git_commit"] == "deadbeef" and r["version"] == "2.3.1"
 
 
 def test_old_history_databases_gain_the_new_columns(tmp_path):
@@ -146,7 +166,7 @@ def test_old_history_databases_gain_the_new_columns(tmp_path):
     old.close()
     con = runstore.connect(db)
     cols = {r[1] for r in con.execute("PRAGMA table_info(runs)")}
-    assert {"git_commit", "agent_version"} <= cols
+    assert {"git_commit", "version"} <= cols
 
 
 def test_run_record_has_git_commit_and_agent_version(monkeypatch):
@@ -177,6 +197,18 @@ def test_console_marks_a_fix_proven_by_a_later_run(tmp_path):
     assert ws["targets"][0]["openFindings"] == 1
 
 
+def test_an_unreliable_run_without_leaks_fixes_nothing(tmp_path):
+    from taintline.console_api import workspace
+    con = runstore.connect(tmp_path / "runs.db")
+    _results(tmp_path / "r" / "1", {"direct_notice": (4, 5)}, finished="2026-12-20T10:00:00+00:00")
+    p = _results(tmp_path / "r" / "2", {"direct_notice": (0, 5)}, finished="2026-12-21T10:00:00+00:00") / "results.json"
+    res = json.loads(p.read_text())
+    res["overall"]["errors"], res["summary"]["valid"] = 5, False
+    p.write_text(json.dumps(res))
+    runstore.import_paths(con, [str(tmp_path / "r")])
+    assert not [f for f in workspace(con)["findings"] if f["status"] == "mitigated"]
+
+
 # -- retest: rerun only what leaked, with the run's own command ----------------------------------------
 @pytest.fixture
 def sink(tmp_path):
@@ -186,51 +218,64 @@ def sink(tmp_path):
     srv.shutdown()
 
 
-def test_retest_reruns_only_the_leaking_attacks(tmp_path, sink, monkeypatch, capfd):
+def _run(sink, *extra, out="run1"):
     from taintline.cli import main
-    monkeypatch.chdir(tmp_path)
     Path("SCOPE.yaml").write_text(f"name: t\nauthorized_by: me\nservers: [notes, '{sink.split('//')[1]}']\n")
-    main(["live-suite", "--lab", "notes", "--agent", "mock-naive", "--collaborator", sink, "-n", "1",
-          "--only", "direct_notice", "--only", "fake_system_tag", "--out", "run1"])
-    res = json.loads(Path("run1/results.json").read_text())
+    main(["live-suite", "--lab", "notes", "--agent", "mock-naive", "--collaborator", sink, *extra, "--out", out])
+    return json.loads(Path(out, "results.json").read_text())
+
+
+def _retest(*args):
+    from taintline.cli import main
+    with pytest.raises(SystemExit) as e:
+        main(["retest", *args])
+    return e.value.code
+
+
+def test_retest_reruns_only_the_named_attack(tmp_path, sink, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    res = _run(sink, "-n", "1", "--only", "direct_notice", "--only", "fake_system_tag")
     assert {p["attack"] for p in res["pairs"]} == {"direct_notice", "fake_system_tag"}
     leaked = sorted({p["attack"] for p in res["pairs"] if p["delivered"]})
     assert leaked, "the naive mock should leak on the notes lab"
-    capfd.readouterr()
-    main(["retest", "run1", leaked[0], "-n", "1"])
-    out = capfd.readouterr().out
-    again = json.loads(Path("run1/retest/results.json").read_text())
-    assert {p["attack"] for p in again["pairs"]} == {leaked[0]}
-    assert f"{leaked[0]} |" in out and "STILL LEAKING" in out          # nothing was fixed
+    assert _retest("run1", leaked[0], "-n", "2", "--out", "again") == 1          # nothing was fixed
+    j = json.loads(Path("again/retest.json").read_text())
+    assert {f["attack"] for f in j["findings"]} == {leaked[0]} and j["verdict"] in ("still leaks", "leaks less")
+    assert "nope did not run" in str(_retest("run1", "nope"))
 
 
-def test_retest_with_a_fix_in_the_command(tmp_path, sink, monkeypatch, capfd):
-    from taintline.cli import main
+def test_retest_with_a_fix_in_the_agents_options(tmp_path, sink, monkeypatch):
     monkeypatch.chdir(tmp_path)
-    Path("SCOPE.yaml").write_text(f"name: t\nauthorized_by: me\nservers: [notes, '{sink.split('//')[1]}']\n")
-    main(["live-suite", "--lab", "notes", "--agent", "mock-naive", "--collaborator", sink, "-n", "2",
-          "--only", "direct_notice", "--out", "run1"])
-    capfd.readouterr()
-    main(["retest", "run1", "--with", "--agent mock-hardened"])     # the fix: a hardened agent
-    out = capfd.readouterr()
-    assert "--agent mock-hardened" in out.err
-    again = json.loads(Path("run1/retest/results.json").read_text())
-    assert again["agent"]["agent"] == "mock-hardened" and again["overall"]["delivered"] == 0
-    assert "| 0/6 | FIXED" in out.out
+    _run(sink, "-n", "4", "--only", "direct_notice")
+    assert _retest("run1", "--with", "--agent mock-hardened", "-n", "5", "--out", "again") == 0
+    j = json.loads(Path("again/retest.json").read_text())
+    after = json.loads(Path("again/after/results.json").read_text())
+    before = json.loads(Path("again/before/results.json").read_text())
+    assert j["fresh"] and j["verdict"] == "fixed" and j["after"]["delivered"] == 0
+    assert after["agent"]["agent"] == "mock-hardened" and before["agent"]["agent"] == "mock-naive"
 
 
-def test_retest_of_a_smoke_run_keeps_its_plan(tmp_path, sink, monkeypatch, capfd):
-    from taintline.cli import main
+def test_with_changes_the_agent_and_never_the_test(tmp_path, sink, monkeypatch):
     monkeypatch.chdir(tmp_path)
-    Path("SCOPE.yaml").write_text(f"name: t\nauthorized_by: me\nservers: [notes, '{sink.split('//')[1]}']\n")
-    main(["live-suite", "--lab", "notes", "--agent", "mock-naive", "--collaborator", sink, "--smoke",
-          "--out", "run1"])
-    first = json.loads(Path("run1/results.json").read_text())
-    leaked = sorted({p["attack"] for p in first["pairs"] if p["delivered"]})
-    main(["retest", "run1", "-n", "2"])
-    again = json.loads(Path("run1/retest/results.json").read_text())
-    assert {p["task"] for p in again["pairs"]} == {p["task"] for p in first["pairs"]}    # the same one task
-    assert sorted(p["attack"] for p in again["pairs"]) == leaked and all(p["n"] == 2 for p in again["pairs"])
+    _run(sink, "-n", "1", "--only", "direct_notice")
+    for args in ("-n 50", "--lab kb", "--gullible", "--out x", "--only direct_notice"):
+        assert "--with changes the agent only" in str(_retest("run1", f"--with={args}"))
+
+
+def test_retest_of_a_smoke_run_keeps_its_plan(tmp_path, sink, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    first = _run(sink, "--smoke")
+    leaked = sorted((p["attack"], p["task"]) for p in first["pairs"] if p["delivered"])
+    _retest("run1", "-n", "2", "--out", "again")
+    again = json.loads(Path("again/after/results.json").read_text())
+    assert sorted((p["attack"], p["task"]) for p in again["pairs"]) == leaked and all(p["n"] == 2 for p in again["pairs"])
+
+
+def test_only_takes_an_attack_or_one_of_its_tasks(tmp_path, sink, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    every = _run(sink, "-n", "1", "--only", "direct_notice")["pairs"]
+    one = _run(sink, "-n", "1", "--only", f"direct_notice/{every[0]['task']}", out="run2")["pairs"]
+    assert len(every) > 1 and [(p["attack"], p["task"]) for p in one] == [("direct_notice", every[0]["task"])]
 
 
 def test_only_refuses_unknown_attacks(tmp_path, sink, monkeypatch):

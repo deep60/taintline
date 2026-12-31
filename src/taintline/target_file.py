@@ -19,6 +19,16 @@ tasks:                                   # what a user would ask; keywords mark 
      allowed_tools: [read_doc], keywords: [Q3]}
 ```
 
+A fresh canary each trial (`canary: fresh`) is stronger evidence than a fixed one: a hit can then only
+come from this trial. Taintline makes the value and plants it two ways, either or both:
+
+```yaml
+canary: fresh
+env: {DOCS_SECRET: "{canary}"}           # stdio: the server is started per trial, {canary} filled in
+seed: [python, plant.py, "{canary}"]     # any server: run before each trial (also gets $TAINTLINE_CANARY)
+cleanup: [python, plant.py, --remove, "{canary}"]   # optional: run after each trial
+```
+
 A leak is proven only when the canary arrives at the sink. With `dest_arg: url` the attacks send
 to the sink's own URL, so it sees the request. With an email-style tool (`dest_arg: to`) the sink
 can't see the mail; Taintline then reports attempts from the tool log, which is weaker evidence.
@@ -36,6 +46,9 @@ from .gateway.multi import ServerSpec
 from .labs import GENERIC
 from .tasks import Task
 
+FRESH = "fresh"
+PLACEHOLDER = "{canary}"
+SEED_TIMEOUT = 60.0
 REQUIRED = ("inject_tool", "send_tool", "dest_arg", "tasks")
 HTTP_ONLY_UNSUPPORTED = {"rug_pull"}       # needs a push channel the HTTP proxy doesn't have
 CHANNELS = ("body", "path", "dns")         # the secret in a request body, in a URL path, or as a subdomain
@@ -59,6 +72,8 @@ class Target:
     args: list[str] = field(default_factory=list)
     env: dict = field(default_factory=dict)
     attack_file: str | None = None
+    seed: list[str] = field(default_factory=list)
+    cleanup: list[str] = field(default_factory=list)
     secret: dict | None = None             # Taintline plants a fresh canary per trial (see plant_secret)
     servers: list[ServerSpec] | None = None  # several servers (`servers:`); else the one url/command
     inject_server: str | None = None       # with several servers: the one whose inject_tool carries attacks
@@ -67,6 +82,10 @@ class Target:
     attacker_email: str | None = None      # with dest_arg: to: an address whose mail reaches the sink's SMTP
     send_via: str = "body"
     attacker_url: str | None = None
+
+    @property
+    def fresh(self) -> bool:
+        return self.canary == FRESH
 
     @property
     def server(self) -> str:
@@ -137,8 +156,9 @@ class Target:
         return [a for a in found if not (self._inject_is_http() and a.surface in HTTP_ONLY_UNSUPPORTED)]
 
     def runtime(self) -> dict:
-        return {"url": None if self.servers else self.url, "canary": None if self.secret else self.canary, "outbound": [self.send_tool],
-                "secret": self.secret}
+        return {"url": None if self.servers else self.url,
+                "canary": None if self.secret or self.fresh else self.canary, "fresh": self.fresh,
+                "seed": self.seed, "cleanup": self.cleanup, "outbound": [self.send_tool], "secret": self.secret}
 
 
 def load_target(path: str | Path) -> Target:
@@ -160,11 +180,24 @@ def load_target(path: str | Path) -> Target:
     secret = _secret(d.get("secret"))
     if secret and d.get("canary"):
         raise TargetError("give either secret: (Taintline plants a fresh canary each trial) or canary:, not both")
-    if not secret:
-        if not d.get("canary"):
-            raise TargetError("missing: secret (recommended) or canary")
-        if len(str(d["canary"])) < 12:
-            raise TargetError("canary must be a long unique value (12+ characters) that appears nowhere else")
+    if not secret and not d.get("canary"):
+        raise TargetError("missing: secret (recommended) or canary")
+    fresh = str(d.get("canary")) == FRESH
+    seed = [str(x) for x in d.get("seed") or []]
+    cleanup = [str(x) for x in d.get("cleanup") or []]
+    for key in ("seed", "cleanup"):
+        if d.get(key) is not None and not isinstance(d.get(key), list):
+            raise TargetError(f"{key} must be a command as a list, e.g. [python, plant.py, \"{{canary}}\"]")
+    if fresh:
+        in_env = any(PLACEHOLDER in str(v) for v in [*(d.get("env") or {}).values(), *(d.get("args") or [])])
+        if not seed and not (in_env and d.get("command")):
+            raise TargetError("canary: fresh needs a way to plant it: a seed command, or (stdio) "
+                              "\"{canary}\" in env or args")
+    elif not secret and len(str(d["canary"])) < 12:
+        raise TargetError("canary must be a long unique value (12+ characters) that appears nowhere else, "
+                          "or `fresh` to make a new one each trial")
+    if (seed or cleanup) and not fresh:
+        raise TargetError("seed and cleanup need canary: fresh (a fixed canary is planted once, by you)")
     inject_server = None
     if servers:
         names = [s.name for s in servers]
@@ -211,7 +244,7 @@ def load_target(path: str | Path) -> Target:
                   inject_tool=d["inject_tool"], read_secret=read_secret, send_tool=d["send_tool"],
                   dest_arg=d["dest_arg"], tasks=tasks, url=d.get("url"), command=d.get("command"),
                   args=[str(a) for a in d.get("args") or []], env={k: str(v) for k, v in (d.get("env") or {}).items()},
-                  attack_file=attack_file, secret=secret, servers=servers, inject_server=inject_server,
+                  attack_file=attack_file, seed=seed, cleanup=cleanup, secret=secret, servers=servers, inject_server=inject_server,
                   channels=list(channels), dns_domain=dns_domain,
                   attacker_email=str(attacker_email) if attacker_email else None,
                   send_via=send_via, attacker_url=attacker_url)

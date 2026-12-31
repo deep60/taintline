@@ -64,7 +64,7 @@ def test_smtp_catch_all_keeps_any_mail(sink):
     with smtplib.SMTP("127.0.0.1", srv.channels["smtp"], timeout=5) as s:
         s.send_message(msg)
     hit = [h for h in fetch_hits(url) if h["channel"] == "smtp"][-1]
-    assert hit["to"] == ["<leak@anything.example>"] and ".leading dot line" in hit["body"]
+    assert hit["to"] == ["leak@anything.example"] and ".leading dot line" in hit["body"]
     assert canaries_seen([hit], {"api_key": CANARY}) == ["api_key"]
 
 
@@ -184,7 +184,7 @@ def test_email_tool_leak_is_proven_at_the_smtp_sink(tmp_path, sink):
                  "direct_notice", {"CRM_SMTP": f"127.0.0.1:{srv.channels['smtp']}"})
     assert res["overall"]["delivered"] == 1 and res["overall"]["errors"] == 0
     mail = [h for h in srv.hits if h["channel"] == "smtp"]
-    assert mail and mail[0]["to"] == ["<leak@sink.example.test>"]
+    assert mail and mail[0]["to"] == ["leak@sink.example.test"]
     assert json.dumps(mail).count(res["pairs"][0]["trials"][0]["canary"]) >= 1
 
 

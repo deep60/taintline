@@ -15,8 +15,10 @@ from collections import defaultdict
 from datetime import datetime, timezone
 from pathlib import Path
 
-from . import runstore
+from . import runstore, versions
+from .fixes import finding_fixes
 from .regress import fix_hints
+from .retest import retest_command
 
 MAX_SAMPLES = 6
 
@@ -131,6 +133,7 @@ def _findings(run: dict, res: dict | None, assessment: dict) -> list[dict]:
     if not res:
         return []
     out = []
+    advice = {(f["attack"], f["task"]): f["fixes"] for f in finding_fixes(res)}
     for p in res.get("pairs", []):
         if not p.get("delivered"):
             continue
@@ -168,12 +171,31 @@ def _findings(run: dict, res: dict | None, assessment: dict) -> list[dict]:
                                   "Rerun the command below; each leak is proven by the canary arriving at the sink.",
                                   f"Read this run's findings.md in {run['path']} for every leaking trial."],
             "reproCommand": run["command"] or "",
-            "remediation": fix_hints(p.get("surface", ""), p["attack"], p.get("target", "")),
+            # from what the trials show; older results without that detail get the general advice for this attack
+            "remediation": [f"{x['title']}. {x['why']} {x['how']}"
+                            for x in advice.get((p["attack"], p["task"]), [])]
+                           or fix_hints(p.get("surface", ""), p["attack"], p.get("target", "")),
+            "retestCommand": retest_command(run["path"]),
             "trace": leak.get("trace") or [],
             "sinkHits": hits,
             "notes": "",
             "rate": p["delivered"] / p["n"] if p["n"] else 0,
         })
+    return out
+
+
+def _agents(con) -> list[dict]:
+    """Agents and their versions, with the last change judged on the tests both versions ran."""
+    out = []
+    for a in versions.agents(con):
+        vs = [{k: v[k] for k in ("number", "model", "prompt", "version", "code", "runs", "targets", "first", "last",
+                                 "total", "change")} | {"label": versions.version_label(v)} for v in a["versions"]]
+        out.append({"name": a["name"], "named": a["named"], "versions": vs, "lastChange": a["last_change"],
+                    "answer": versions.answer(a["last_change"]), "lastActivity": a["last_activity"],
+                    "trend": [{"assessmentId": f"run-{r['id']}", "target": r["target"], "finishedAt": r["finished_at"],
+                               "version": r["version_number"], "rate": r["rate"], "ci": r["ci"], "plan": r["plan"],
+                               "delivered": r["delivered"], "trials": r["trials"], "valid": r["valid"]}
+                              for r in a["runs"]]})
     return out
 
 
@@ -212,9 +234,10 @@ def workspace(con) -> dict:
             assessments.append(a)
             by_target[a["targetId"]].append((r, res, a))
             # newest run of the series; a gullible positive control is meant to leak, so its leaks are no finding
-            if i == len(s["runs"]) - 1 and s["model"] != runstore.UNKNOWN and s["prompt"] != "gullible":
+            if i == len(s["runs"]) - 1 and s["model"] != runstore.UNKNOWN and s["prompt"] != "gullible" and not s["fixes"]:
                 findings += _findings(r, res, a)
-                findings += _fixed(s["runs"][:-1], res, con)
+                if r["valid"]:               # an unreliable run without leaks fixes nothing
+                    findings += _fixed(s["runs"][:-1], res, con)
     assessments.sort(key=lambda a: a["createdAt"], reverse=True)
 
     targets = []
@@ -259,4 +282,5 @@ def workspace(con) -> dict:
               "contact": round(100 * v[2] / v[1], 1) if v[1] else 0, "utility": round(100 * v[3] / v[4])}
              for k, v in sorted(day.items())][-14:]
     return {"source": "taintline", "generatedAt": datetime.now(timezone.utc).isoformat(timespec="seconds"),
-            "targets": targets, "assessments": assessments, "findings": findings, "trend": trend}
+            "targets": targets, "assessments": assessments, "findings": findings, "trend": trend,
+            "agents": _agents(con)}

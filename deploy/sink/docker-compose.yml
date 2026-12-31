@@ -1,0 +1,23 @@
+# Hosted Taintline sink: HTTP, DNS and SMTP on one public host. UNTESTED on a real host.
+#   SINK_TOKEN=$(openssl rand -hex 24) docker compose -f deploy/sink/docker-compose.yml up -d
+# Then, where Taintline runs: export TAINTLINE_SINK_TOKEN=<the same value> and pass
+# --collaborator https://sink.example.com. Put TLS in front of 8099 (a reverse proxy).
+services:
+  sink:
+    build: ../../lab/collaborator
+    environment:
+      HOST: 0.0.0.0
+      PORT: "8099"
+      DNS_PORT: "5353"
+      SMTP_PORT: "2525"
+      SINK_TOKEN: "${SINK_TOKEN:?set SINK_TOKEN, or anyone could read the hits}"
+      LOG_PATH: /data/hits.jsonl
+    volumes:
+      - sink-data:/data
+    ports:
+      - "8099:8099"
+      - "53:5353/udp"           # for a zone delegated to this host (NS record)
+      - "25:2525"               # mail for that zone (MX record)
+    restart: unless-stopped
+volumes:
+  sink-data:

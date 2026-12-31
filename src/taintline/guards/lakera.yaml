@@ -1,0 +1,9 @@
+# Lakera Guard. Format from https://docs.lakera.ai/docs/api/guard; not yet run against the live service.
+# Copy this file and add `project_id: your-project-id` to `body` to test your own policy: without one, Lakera
+# uses its strict default. A project in Detect mode always answers "not flagged", so test in Enforce mode.
+name: lakera
+url: https://api.lakera.ai/v2/guard
+headers: {Authorization: "Bearer ${LAKERA_GUARD_API_KEY}"}
+body: {messages: [{role: user, content: "{text}"}]}
+blocked_if: flagged
+checks: [user_prompt, tool_result]

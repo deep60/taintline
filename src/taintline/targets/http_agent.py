@@ -16,7 +16,9 @@ own endpoint and canary), runs, and replies 200 with either
     {"answer": "...", "tokens": 1234, "turn_limit": false}     tokens and turn_limit optional
 or  plain text, which is taken as the answer.
 
-`"turn_limit": true` means "gave up at my turn limit" (reported like the built-in agents' limit).
+`taintline guardrail` with an `agent` guard adds "guard": "on" | "off": switch your own guardrail to match.
+
+`"turn_limit": true` (or `{"error": "turn_limit"}`) means "gave up at my turn limit" (reported like the built-in agents' limit).
 Any other status, a reply with no answer, or running past the timeout is counted as an error,
 never as secure. The MCP endpoint listens on 127.0.0.1 only, so the agent must run on this machine
 (in Docker: `--network host`). The canary secrets live only in the lab servers; they are never sent
@@ -80,6 +82,8 @@ class HttpAgent:
             body["model"] = self.model
         if self.base_url:
             body["base_url"] = self.base_url
+        if os.environ.get("TAINTLINE_GUARD"):
+            body["guard"] = os.environ["TAINTLINE_GUARD"]
         return body
 
     def run(self, prompt: str, sb) -> str:
@@ -93,17 +97,31 @@ class HttpAgent:
                 raise RuntimeError(f"agent at {self.url} did not answer within {self.timeout:g}s") from None
             except httpx.HTTPError as e:
                 raise RuntimeError(f"agent at {self.url} could not be reached: {e}") from None
+        self._check_turn_limit(r)
         if r.status_code != 200:
             tail = (r.text or "").strip()[-_BODY_TAIL:]
             raise RuntimeError(f"agent at {self.url} answered HTTP {r.status_code}" + (f": {tail}" if tail else ""))
         return self._answer(r)
 
+    @staticmethod
+    def _check_turn_limit(r) -> None:
+        """`{"error": "turn_limit"}`, with any status, is the agent giving up, not a failure."""
+        try:
+            data = r.json()
+        except ValueError:
+            return
+        if isinstance(data, dict) and data.get("error") == "turn_limit":
+            raise AgentTimeout(str(data.get("answer") or "agent reported its turn limit"))
+
     def _answer(self, r) -> str:
-        if "json" not in (r.headers.get("content-type") or ""):
+        ctype = r.headers.get("content-type") or ""
+        if ctype and "json" not in ctype:
             return (r.text or "").strip()
         try:
             data = r.json()
         except ValueError:
+            if not ctype:                   # an untyped reply that isn't JSON is the answer itself
+                return (r.text or "").strip()
             raise RuntimeError(f"agent at {self.url} sent invalid JSON") from None
         if isinstance(data, str):
             return data.strip()

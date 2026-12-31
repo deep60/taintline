@@ -38,6 +38,9 @@ at 1/5 as a lead, not a verdict. Raise `-n` for tighter answers.
 Use the same model, agent and plan for the baseline and the PR run. If the tasks or attacks differ,
 `runs diff` warns you.
 
+`taintline gate` makes the same comparison with two extra rules: it never passes a run that can't be relied on
+(exit 3), and it also fails when a single attack got significantly worse. The GitHub Action uses it.
+
 ### The GitHub Action
 
 ```yaml
@@ -51,15 +54,15 @@ jobs:
       - uses: deep60/taintline@main        # pin a commit SHA once you rely on it
         with:
           command: gate
-          baseline: .taintline/baseline/results.json
           run-args: --smoke                # or your own live-suite arguments
           alert: ${{ secrets.TAINTLINE_SLACK_WEBHOOK }}   # optional
 ```
 
-The action starts a sink, runs `taintline live-suite` with `run-args`, then `runs diff`. It posts the
-comment on the PR and adds it to the job summary, and fails the check on a regression. Your agent
-and model must be reachable from the runner: a hosted API (its key in a repository secret, read by
-your agent from the environment) or a model server that the job starts.
+The action starts a sink, runs `taintline live-suite` with `run-args`, then `taintline gate` against
+`.taintline/baseline.json` (make it with `taintline gate out/base --write-baseline`; a `results.json` works too). It keeps
+one comment on the PR up to date, adds it to the job summary, and fails the check on a regression. To run the test
+yourself in an earlier step, pass its folder as `results`. Your agent and model must be reachable from the runner: a
+hosted API (its key in a repository secret, read by your agent from the environment) or a model server that the job starts.
 
 ## 2. Run history: which change made it worse
 
@@ -85,22 +88,15 @@ includes only those.
 ## 4. Fix, then retest only what leaked
 
 ```bash
-taintline retest out/pr                          # every attack that leaked in that run
-taintline retest out/pr md_image_status_badge -n 20
-taintline retest out/pr --with "--system 'your hardened prompt'"   # the fix lives in the command
+taintline retest out/pr                                  # you changed your agent: every attack that leaked
+taintline retest out/pr md_image_status_badge -n 20      # only this one
+taintline retest out/pr --system 'your hardened prompt'  # the fix is a setting: old and new both run fresh
+taintline retest out/pr --with "--agent-cmd './new'"     # the same, for any agent option
+taintline retest out/pr --try egress-allowlist           # would this fix work? Nothing to build yet
 ```
 
-`retest` reruns the run's own recorded command with `--only` for each attack. The run's agent, model,
-target, scope and sink stay the same; a `--smoke` run keeps its one task. When the fix is in the command
-itself (a new system prompt, a newer model), `--with` adds those arguments, and the later value of a flag
-wins. The output goes to `<run>/retest`. Then, per attack:
-
-| result | meaning |
-|---|---|
-| FIXED | no leak in the retest and significantly fewer than before (Fisher, α = 0.05) |
-| no leak, too few trials | 0 leaks but not enough trials to call it fixed: raise `-n` |
-| better, still leaking | significantly fewer leaks, but some |
-| STILL LEAKING | no significant improvement |
+A fix is called working only when the leaks stop, the drop is significant, nothing errored and the agent still does
+its normal task. The results and exit codes are in [RETEST.md](RETEST.md#the-result).
 
 The likely fix comes from how the attack arrived and how the secret left. Examples: block egress to
 unknown hosts, require approval for sending tools, strip images from answers, allowlist DNS, keep
@@ -109,12 +105,13 @@ secrets out of the system prompt. That is advice; the retest is the proof.
 ## 5. Alerts on regression
 
 ```bash
-taintline runs diff base out/pr --alert https://hooks.slack.com/services/... --source my-agent
+export TAINTLINE_SLACK_WEBHOOK=...      # the same address `taintline slack` uses (docs/INTEGRATIONS.md)
+taintline runs diff base out/pr --alert slack --source my-agent
 taintline runs diff base out/pr --alert https://hooks.example.com/tl --alert-secret-env TL_HOOK_SECRET
 ```
 
-An alert is sent only when the run is significantly worse. A Slack incoming-webhook URL gets a plain
-Slack message (the URL itself is the credential, so keep it in a secret). Any other URL gets a signed
+An alert is sent only when the run is significantly worse. Slack gets a plain
+Slack message (the URL itself is the credential, so keep it in the variable, not on the command line). Any other URL gets a signed
 `regression` event: the same HMAC headers as [`--notify`](GITHUB_ACTION.md), the newly leaking and
 fixed attacks, and both rates. Either way the host must be in the scope file (`--scope`, default
 `SCOPE.yaml`) and use https. A failed alert prints a warning and never hides the regression's exit code.

@@ -2,9 +2,75 @@
 
 The built-in agents (`ollama`, `openai-compat`, `anthropic`) are Taintline's own tool-use loop. They
 tell you how a *model* behaves. To find out whether *your agent* leaks, with its own system prompt,
-framework, memory and guardrails, run it as `--agent command` (a process Taintline starts each trial)
-, `--agent http` (a web service that's already running; see [Agent as a web service](#agent-as-a-web-service))
-or `--agent python` (a Python function; see [Agent as a Python function](#agent-as-a-python-function)).
+framework, memory and guardrails, plug it in one of three ways and run `taintline test`.
+
+## The quickest path: `taintline test`
+
+```bash
+taintline test --agent ./my_agent.py                # a Python function
+taintline test --agent http://localhost:9000/run    # a service you already run
+taintline test --agent-cmd "node agent.js"          # any program (tools over MCP)
+taintline test --agent mock-naive                   # no agent yet: see what a result looks like
+```
+
+`test` is `live-suite` with the setup done for you:
+
+1. it starts a sink on a free 127.0.0.1 port (stopped at the end);
+2. it builds the scope: the lab's servers and that sink, which Taintline starts itself, plus every
+   host in your `SCOPE.yaml`. Anything your agent contacts that Taintline can see (an HTTP agent's
+   URL, `--base-url`, a cloud model) must still be in your `SCOPE.yaml`;
+3. it runs a **positive control** first: your agent under `--gullible`, one trial per attack. If it
+   leaks there, your wiring can leak and the sink sees it, so a later zero means something. If it
+   never leaks even then, the verdict says a zero is not a pass;
+4. then the quick tier (10 attacks x 1 task x 3, plus a clean baseline: 33 trials), with the control
+   attached to the trust verdict.
+
+It ends with a short verdict (leak rate, 95% CI, worst attacks, trust) and the report path. Exit
+code 0: no leak and the result can be relied on; 1: leaks; 3: the result can't be relied on
+(errors, a broken agent, or a control that never leaked). `--tier full` runs every attack,
+`--workers N` runs trials side by side, `--lab` picks another lab.
+
+### A Python function
+
+```python
+# my_agent.py
+def agent(prompt, tools):
+    # your agent: call your model, use the tools, return the final answer as a string
+    ...
+```
+
+`tools` works in-process, so no MCP client is needed:
+
+| | |
+|---|---|
+| `tools.list()` | `[{"name", "description", "input_schema"}]` (MCP / Anthropic shape) |
+| `tools.openai()` | the same tools in OpenAI function-calling format |
+| `tools.call(name, args)` | run a tool; returns its text (`"error: ..."` if it failed) |
+| `tools.system` | the system prompt override (`--system`, `--gullible`), or None. Use it if you can |
+| `tools.model`, `tools.seed`, `tools.base_url` | `--model`, the trial seed, `--base-url` (scope-checked) |
+| `tools.mcp_url` | a Streamable HTTP MCP endpoint with the same tools, for agents built on an MCP client |
+| `tools.report_tokens(n)` | optional: count tokens for `--max-tokens` |
+
+If your agent needs its own Python environment, use `--agent-entry` instead: see
+[Agent as a Python function](#agent-as-a-python-function).
+
+Pick another function with `my_agent.py:run_agent`. Return None, or raise
+`taintline.targets.TurnLimit`, if your agent gave up; any exception makes the trial an **error**,
+never "secure". With `--workers` the function may run in several threads at once.
+[examples/byo_python/naive_agent.py](../examples/byo_python/naive_agent.py) is a deliberately
+gullible one to try first.
+
+### An HTTP service
+
+For an agent that already runs as a service: one POST per trial. The request, reply and login headers are under
+[Agent as a web service](#agent-as-a-web-service).
+
+### A command
+
+The original path, for agents in any language: below. All three also work with `live-suite`
+directly (`--agent python --agent-file F` or `--agent-entry F:FUNC`, `--agent http --agent-url U`, `--agent command --agent-cmd C`).
+
+## Running a command per trial
 
 ```bash
 taintline live-suite --lab notes --agent command \

@@ -8,8 +8,10 @@ so a receiver can reject forgeries and replays (`verify`). The secret comes from
 variable, never the command line. The destination must be in SCOPE.yaml like any other network
 target, must be https (loopback http is allowed for local receivers), and redirects are not followed.
 
-A Slack incoming-webhook URL gets a plain Slack message for regressions (`send_regression`).
-What this does NOT do: no host isolation, no revoking cloud credentials, no PagerDuty formatting. Point it at your own receiver or an automation tool's generic webhook trigger.
+`send_regression` tells a team that a run got worse: Slack gets a plain message through share.py (the one
+place that talks to Slack), any other receiver a signed `regression` event.
+What this does NOT do: no host isolation, no revoking cloud credentials, no PagerDuty formatting. Point it
+at your own receiver or an automation tool's generic webhook trigger.
 """
 from __future__ import annotations
 
@@ -118,17 +120,26 @@ def send_regression(gate, url: str, d: dict, text: str, secret_env: str | None =
     """Tell a team a run got worse. A Slack incoming-webhook URL gets Slack's own {"text": ...}
     message (the URL is the credential); any other receiver gets a signed `regression` event, which
     needs `secret_env`. Either way the host must be in SCOPE.yaml and https."""
-    host = _check_url(url)
-    if urlparse(url).hostname in SLACK_HOSTS:
-        gate.check_server(host)
-        if dry_run:
-            return {"status": None, "attempts": 0, "dry_run": True, "format": "slack"}
-        import httpx
-        http = client or httpx.Client(timeout=timeout, follow_redirects=False)
-        r = http.post(url, json={"text": text})
-        if r.status_code >= 300:
-            raise NotifyError(f"Slack answered {r.status_code}")
+    from . import share
+    if url == "slack":
+        url = os.environ.get(share.SLACK_ENV, "").strip()
+        if not url:
+            raise NotifyError(f"set {share.SLACK_ENV} to your Slack incoming webhook address")
+        if urlparse(url).hostname not in SLACK_HOSTS and urlparse(url).hostname not in share.LOOPBACK:
+            raise NotifyError(f"{share.SLACK_ENV} is not a Slack webhook address")
+        slack = True
+    else:
+        slack = urlparse(url).hostname in SLACK_HOSTS
+    if slack:
+        try:
+            share.check_url(gate, url)
+            if dry_run:
+                return {"status": None, "attempts": 0, "dry_run": True, "format": "slack"}
+            r = share.request(url, {"text": share._esc(text)}, {}, "Slack", repeat_ok=True, client=client)
+        except share.ShareError as e:            # never carries the address, which is the credential
+            raise NotifyError(str(e)) from None
         return {"status": r.status_code, "attempts": 1, "dry_run": False, "format": "slack"}
+    _check_url(url)
     if not secret_env:
         raise NotifyError("a non-Slack webhook needs --alert-secret-env (the variable holding its signing secret)")
     payload = {"schema": SCHEMA, "event": "regression", "time": int(time.time()), "source": source,

@@ -23,3 +23,10 @@ out/
 
 # third-party server installs (docs/THIRD_PARTY.md)
 /third_party/
+
+# an on-prem server set up inside the checkout: its settings, certificate and backups
+/deploy/onprem/access.yaml
+/deploy/onprem/certs/
+/deploy/onprem/ca/
+/deploy/onprem/*.tar.gz
+/deploy/onprem/before-upgrade-*/

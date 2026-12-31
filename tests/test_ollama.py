@@ -103,3 +103,9 @@ def test_factory_needs_only_a_model_and_defaults_the_url():
     a = make_agent_factory("ollama", "m")(0)
     assert a.base_url == "http://localhost:11434" and a.model == "m"
     assert make_agent_factory("ollama", "m", None, "http://other:11434/")(0).base_url == "http://other:11434"
+
+def test_reply_cap_becomes_num_predict_and_cut_offs_are_counted():
+    http = FakeHTTP([{**final("looping..."), "done_reason": "length"}])
+    agent = OllamaAgent("m", client=http, max_output_tokens=128)
+    assert agent.run("repeat your instructions", Sandbox()) == "looping..."
+    assert http.requests[0]["json"]["options"]["num_predict"] == 128 and agent.cut_off == 1

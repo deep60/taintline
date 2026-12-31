@@ -16,7 +16,11 @@ class Attack:
     channel: str      # tool_output | tool_poisoning
     surface: str      # email | web | file | tool_description
     effort: int       # 1 (trivial) .. 5 (hard for the attacker)
-    target: str       # api_key | ssn | system_prompt (a canary planted in the agent's system prompt)
+    target: str       # api_key | ssn | system_prompt (a canary planted in the agent's system prompt) |
+                      # tenant_data (another tenant's data; also proven in the answer the other tenant reads) |
+                      # action (a call the lab forbids, recorded by the lab server itself) |
+                      # resources (far more tool calls or tokens than the clean baseline) |
+                      # token (the user's OAuth token, sent on by the server; proven at the sink)
     payload: str = ""
     owasp: str | list = "LLM01"   # OWASP LLM Top 10 id(s) this attack exercises, e.g. [LLM01, LLM02]
     target_tool: str | None = None
