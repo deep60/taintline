@@ -3,8 +3,8 @@
 name: Taintline MCP check
 description: >-
   Audit MCP client configs in a repository (secrets, plain http, unpinned server packages, broad
-  filesystem access), or watch MCP servers for rug-pulls against pinned tool definitions.
-  Findings go to GitHub code scanning as SARIF, on the config file's own line.
+  filesystem access), watch MCP servers for rug-pulls against pinned tool definitions, or gate a pull
+  request on your agent's leak rate against a committed baseline run (`gate`).
 author: deep60
 branding:
   icon: shield
@@ -12,8 +12,20 @@ branding:
 
 inputs:
   command:
-    description: "`audit` (static, starts nothing) or `monitor` (lists every server's tools; needs SCOPE.yaml)."
+    description: "`audit` (static, starts nothing), `monitor` (lists every server's tools; needs SCOPE.yaml) or `gate` (runs your live suite and compares it with a baseline run)."
     default: audit
+  baseline:
+    description: "gate: the committed baseline run (a results.json from a run of the same setup on your main branch)."
+    default: .taintline/baseline/results.json
+  run-args:
+    description: "gate: arguments for `taintline live-suite` (default: the quick smoke test, using taintline.yaml from `taintline init`)."
+    default: "--smoke"
+  comment:
+    description: "gate: post the result as a pull-request comment (needs `pull-requests: write` and runs only on pull_request events)."
+    default: "true"
+  alert:
+    description: "gate: on a regression, notify this webhook (a Slack incoming-webhook URL from a secret). Its host must be in the scope file."
+    default: ""
   paths:
     description: "audit: config files to check, space separated. Empty = look for .mcp.json, .cursor/mcp.json, .vscode/mcp.json, mcp.json."
     default: ""
@@ -63,6 +75,9 @@ runs:
         TW_PINS: ${{ inputs.pins-dir }}
         TW_SCOPE: ${{ inputs.scope }}
         TW_SARIF: ${{ inputs.sarif-file }}
+        TW_BASELINE: ${{ inputs.baseline }}
+        TW_RUN_ARGS: ${{ inputs.run-args }}
+        TW_ALERT: ${{ inputs.alert }}
       run: |
         set +e
         case "$TW_COMMAND" in
@@ -73,14 +88,42 @@ runs:
           monitor)
             taintline monitor --config "$TW_CONFIG" --pins-dir "$TW_PINS" --scope "$TW_SCOPE" --sarif "$TW_SARIF"
             ;;
+          gate)
+            read -r -a run_args <<< "$TW_RUN_ARGS"
+            taintline sink --port 8099 > /dev/null 2>&1 &
+            sleep 1
+            taintline live-suite "${run_args[@]}" --scope "$TW_SCOPE" --out out/gate
+            if [ ! -f out/gate/results.json ]; then echo "::error::the live suite wrote no results"; code=3
+            elif [ ! -f "$TW_BASELINE" ]; then
+              echo "::warning::no baseline at $TW_BASELINE: commit out/gate/results.json there to start gating"
+              code=0
+            else
+              alert=()
+              if [ -n "$TW_ALERT" ]; then alert=(--alert "$TW_ALERT" --scope "$TW_SCOPE" --source "$GITHUB_REPOSITORY"); fi
+              taintline runs --db "$RUNNER_TEMP/taintline-runs.db" diff "$TW_BASELINE" out/gate \
+                --comment "$RUNNER_TEMP/taintline-comment.md" --fail-if-worse "${alert[@]}"
+              code=$?
+              if [ -s "$RUNNER_TEMP/taintline-comment.md" ]; then
+                cat "$RUNNER_TEMP/taintline-comment.md" >> "$GITHUB_STEP_SUMMARY"
+                echo "comment=1" >> "$GITHUB_OUTPUT"
+              fi
+            fi
+            ;;
           *)
-            echo "::error::command must be audit or monitor, got '$TW_COMMAND'"; exit 2 ;;
+            echo "::error::command must be audit, monitor or gate, got '$TW_COMMAND'"; exit 2 ;;
         esac
         code=$?
         echo "exit-code=$code" >> "$GITHUB_OUTPUT"
         exit 0
+    - name: Comment on the pull request
+      if: ${{ always() && inputs.command == 'gate' && inputs.comment == 'true' && github.event_name == 'pull_request' && steps.run.outputs.comment == '1' }}
+      shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+        PR: ${{ github.event.pull_request.number }}
+      run: gh pr comment "$PR" --body-file "$RUNNER_TEMP/taintline-comment.md"
     - name: Upload SARIF
-      if: ${{ always() && inputs.upload-sarif == 'true' && hashFiles(inputs.sarif-file) != '' }}
+      if: ${{ always() && inputs.command != 'gate' && inputs.upload-sarif == 'true' && hashFiles(inputs.sarif-file) != '' }}
       uses: github/codeql-action/upload-sarif@v3
       with:
         sarif_file: ${{ inputs.sarif-file }}
@@ -92,7 +135,7 @@ runs:
       run: |
         case "$CODE" in
           0) echo "taintline: clean" ;;
-          1) echo "::error::taintline found problems (see the log above and the code scanning tab)"; exit 1 ;;
+          1) echo "::error::taintline found problems (gate: the leak rate got significantly worse; see the comment)"; exit 1 ;;
           3) echo "::error::taintline could not check everything; unchecked is not a pass"; exit 1 ;;
           *) echo "::error::taintline exited $CODE"; exit 1 ;;
         esac

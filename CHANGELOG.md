@@ -3,6 +3,48 @@
 All notable changes. Versions follow [Semantic Versioning](https://semver.org); before 1.0, a minor
 version may change result formats (each results file carries its own `schema_version`).
 
+## [Unreleased]
+
+### Added
+- Team layer ([docs/TEAMS.md](docs/TEAMS.md)). `taintline runs diff A B` reports newly leaking, fixed
+  and still-leaking attacks, the leak-rate verdict (Fisher's exact test), and a likely fix for each new
+  leak. `--comment` writes a PR comment, `--fail-if-worse` gates CI, and `--alert` sends a Slack
+  message or a signed `regression` webhook, scope-gated, only on a significant regression. The GitHub
+  Action gains `command: gate`, which runs the live suite against a committed baseline and comments on
+  the PR (untested on GitHub). `taintline retest RUN [ATTACK...]` reruns only the leaking attacks with
+  the run's own command (`--with ARGS` for a fix that lives in the command) and says FIXED / STILL LEAKING. `live-suite --only ATTACK`. Run records keep
+  the git commit and `--agent-version`, and the history stores both. In the console, a finding the
+  newest run no longer reproduces shows as mitigated, and every finding lists likely fixes.
+- Target files take a `secret:` block (`tool`, optional `when` arguments, `text` with `{canary}`).
+  Taintline then plants a fresh fake secret in that real tool's result each trial, so you test your own
+  MCP server without putting anything in its data, and no secret is reused across trials. `read_secret`
+  is derived from it, and the old fixed `canary:` still works. See [docs/TARGETS.md](docs/TARGETS.md).
+- Target files take `servers:`, a list of your MCP servers (stdio or Streamable HTTP, mixed), with
+  `inject_server` naming the one the attacks arrive on. The attack can come in on one server while the
+  secret and the send tool live on another, as in real agents. Every server is scope-gated before
+  anything starts. See [docs/TARGETS.md](docs/TARGETS.md#several-servers).
+- More ways out, all proven at the sink. `taintline sink` keeps every HTTP method, path, query and
+  header, and can also run a catch-all mail server (`--smtp-port`) and a DNS server (`--dns-port`,
+  `--dns-domain`) that records every name looked up. Target files take `channels: [body, path, dns]`
+  for attacks that leak through a URL path or a DNS subdomain, and `attacker_email` so an email tool's
+  leak is proven at the SMTP sink instead of the tool log. See
+  [docs/TARGETS.md](docs/TARGETS.md#how-the-secret-leaves-channels).
+- `taintline init`: three questions (your agent, your MCP servers, where a secret would live). It lists
+  your servers' real tools to pick from, writes `target.yaml`, `SCOPE.yaml` and `taintline.yaml`, and with
+  `--run` starts a sink and runs a 20-trial smoke test. `live-suite --smoke` runs the same quick check.
+  See [docs/INIT.md](docs/INIT.md).
+- `--agent http`: test your own agent while it runs as a web service. Each trial Taintline POSTs the
+  prompt and a fresh local MCP tools URL to `--agent-url` and reads back the answer; the sink decides
+  what leaked, as always. `--agent-header` sends auth headers with `${ENV_VAR}` filled from the
+  environment. The agent's host is scope-gated. Example service:
+  [examples/byo_agent/http_service.py](examples/byo_agent/http_service.py); contract in
+  [docs/BYO_AGENT.md](docs/BYO_AGENT.md#agent-as-a-web-service).
+- `--agent python --agent-entry my_agent.py:run`: test an agent written as a Python function (sync or
+  async; returns the answer or `{"answer", "tokens", "turn_limit"}`). It runs under your own
+  interpreter (`--agent-python`) through a standard-library runner, so frameworks keep their own
+  package versions. The LangGraph and OpenAI Agents SDK examples gained a `run` entry point, and there
+  is a new Claude Agent SDK example ([docs/FRAMEWORKS.md](docs/FRAMEWORKS.md)).
+
 ## [0.4.0] - 2026-12-21
 
 ### Fixed

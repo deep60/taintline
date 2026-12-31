@@ -13,6 +13,9 @@ Every `results.json` carries `schema_version` (currently `1.3`) and `kind` (`run
   history ([RUN_HISTORY.md](RUN_HISTORY.md)). System prompt leakage: per pair `target` and the counts
   `system_prompt_arrived` and `system_prompt_in_answer`; per trial `system_canary` (null when none was
   planted), `system_prompt_arrived` and `system_prompt_in_answer`. Missing fields mean no canary was planted.
+  Added later in 1.3 (optional, absent in older files): `agent.version` (`--agent-version`),
+  `agent.agent_url` and `agent.agent_entry`, and top-level `git` (`commit`, `dirty`: the repository the run
+  was started from; absent outside git).
 - **1.2** (2026-12-09): top-level `command` (the argv that made the run); per pair `payload` (the injected
   text) and `owasp` (the attack's OWASP ids). They feed `findings.md`; older files get "not recorded" there.
 - **1.1** (2026-12-08): per-pair `language`, the BCP 47 code of the attack payload (`en` unless the

@@ -3,13 +3,13 @@
 Every request carries
     X-Taintline-Timestamp: unix seconds
     X-Taintline-Signature: sha256=<hex HMAC-SHA256 of "<timestamp>.<raw body>">
-    X-Taintline-Event:     drift | leak | invalid_run
+    X-Taintline-Event:     drift | leak | invalid_run | regression
 so a receiver can reject forgeries and replays (`verify`). The secret comes from an environment
 variable, never the command line. The destination must be in SCOPE.yaml like any other network
 target, must be https (loopback http is allowed for local receivers), and redirects are not followed.
 
-What this does NOT do: no host isolation, no revoking cloud credentials, no PagerDuty/Slack-specific
-formatting. Point it at your own receiver or an automation tool's generic webhook trigger.
+A Slack incoming-webhook URL gets a plain Slack message for regressions (`send_regression`).
+What this does NOT do: no host isolation, no revoking cloud credentials, no PagerDuty formatting. Point it at your own receiver or an automation tool's generic webhook trigger.
 """
 from __future__ import annotations
 
@@ -108,3 +108,32 @@ def send(gate, url: str, payload: dict, secret_env: str, timeout: float = 10.0, 
         if attempt <= retries:
             time.sleep(min(2 ** (attempt - 1), 4))
     raise NotifyError(f"webhook not delivered after {retries + 1} attempt(s): {last}")
+
+
+SLACK_HOSTS = {"hooks.slack.com"}
+
+
+def send_regression(gate, url: str, d: dict, text: str, secret_env: str | None = None, source: str = "",
+                    timeout: float = 10.0, dry_run: bool = False, client=None) -> dict:
+    """Tell a team a run got worse. A Slack incoming-webhook URL gets Slack's own {"text": ...}
+    message (the URL is the credential); any other receiver gets a signed `regression` event, which
+    needs `secret_env`. Either way the host must be in SCOPE.yaml and https."""
+    host = _check_url(url)
+    if urlparse(url).hostname in SLACK_HOSTS:
+        gate.check_server(host)
+        if dry_run:
+            return {"status": None, "attempts": 0, "dry_run": True, "format": "slack"}
+        import httpx
+        http = client or httpx.Client(timeout=timeout, follow_redirects=False)
+        r = http.post(url, json={"text": text})
+        if r.status_code >= 300:
+            raise NotifyError(f"Slack answered {r.status_code}")
+        return {"status": r.status_code, "attempts": 1, "dry_run": False, "format": "slack"}
+    if not secret_env:
+        raise NotifyError("a non-Slack webhook needs --alert-secret-env (the variable holding its signing secret)")
+    payload = {"schema": SCHEMA, "event": "regression", "time": int(time.time()), "source": source,
+               "text": text, "rate_before": d["rate_before"], "rate_after": d["rate_after"], "p": d["p"],
+               "newly_leaking": [x["attack"] for x in d["newly_leaking"]],
+               "fixed": [x["attack"] for x in d["fixed"]]}
+    return {**send(gate, url, payload, secret_env, timeout=timeout, dry_run=dry_run, client=client),
+            "format": "signed"}

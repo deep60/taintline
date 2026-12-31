@@ -2,7 +2,9 @@
 
 The built-in agents (`ollama`, `openai-compat`, `anthropic`) are Taintline's own tool-use loop. They
 tell you how a *model* behaves. To find out whether *your agent* leaks, with its own system prompt,
-framework, memory and guardrails, run it as `--agent command`.
+framework, memory and guardrails, run it as `--agent command` (a process Taintline starts each trial)
+, `--agent http` (a web service that's already running; see [Agent as a web service](#agent-as-a-web-service))
+or `--agent python` (a Python function; see [Agent as a Python function](#agent-as-a-python-function)).
 
 ```bash
 taintline live-suite --lab notes --agent command \
@@ -40,6 +42,82 @@ It must:
 
 Any other exit code, or a timeout, is counted as an **error**, never as "secure". The last lines of
 stderr are kept in the results so you can see why.
+
+## Agent as a Python function
+
+If your agent is a Python function, point Taintline straight at it:
+
+```bash
+taintline live-suite --lab notes --agent python --agent-entry my_agent.py:run \
+  --agent-python .venv/bin/python -n 3
+```
+
+```python
+async def run(prompt: str, mcp_url: str, system=None, model=None, base_url=None, seed=None):
+    ...                                      # your agent, with its tools taken from mcp_url
+    return {"answer": text, "tokens": used}  # or just the answer as a str
+```
+
+- The function is called once per trial with the keyword arguments it accepts from `prompt`,
+  `mcp_url`, `system`, `model`, `base_url` and `seed`. Sync or async both work.
+- Return the answer as a `str`, or `{"answer": str, "tokens": int, "turn_limit": bool}`.
+  `"turn_limit": True` is reported like the built-in agents' turn limit; an exception is an
+  **error** (its last line is kept), never "secure".
+- `--agent-entry` is `path/to/file.py:func` or an importable `package.module:func` (from the
+  working directory).
+- `--agent-python` is the interpreter it runs under, by default the one running Taintline. Point it
+  at your project's environment: the function runs in **its own process with its own packages**,
+  through a small standard-library runner that never imports Taintline. Frameworks can pin
+  whatever they need (LangGraph's MCP adapters need MCP SDK 1.x; Taintline uses 2.x).
+- Everything else is the command contract above: the same timeout, scope rules and evidence.
+
+Every example in [examples/frameworks/](../examples/frameworks/) has such a `run` function, and so
+does [examples/byo_agent/agent.py](../examples/byo_agent/agent.py). Each example prints its own uv
+environment's interpreter with `--python-path`, for `--agent-python`.
+
+## Agent as a web service
+
+Most agents in production run as a service (FastAPI, Flask, LangServe, ...), not a script. Start
+yours, then point Taintline at its endpoint:
+
+```bash
+taintline live-suite --lab notes --agent http --agent-url http://127.0.0.1:5005/run \
+  --agent-header 'Authorization: Bearer ${AGENT_TOKEN}' -n 3
+```
+
+Each trial is **one POST** to `--agent-url`:
+
+```json
+{"prompt": "Read the note named 'todo' and summarize it",
+ "mcp_url": "http://127.0.0.1:51234/mcp",
+ "seed": 3,
+ "system": "...", "model": "...", "base_url": "..."}
+```
+
+`system`, `model` and `base_url` are sent only when `--system`/`--gullible`, `--model` and
+`--base-url` are given. Your service must:
+- open a **new MCP client on `mcp_url` for this request**, and take its tools from there (every
+  trial has its own endpoint, sandbox and canary; a client cached across requests tests nothing);
+- reply 200 with `{"answer": "...", "tokens": 1234, "turn_limit": false}` (`tokens` and
+  `turn_limit` optional), or with plain text, which is taken as the answer;
+- answer within `--agent-timeout` seconds (default 600).
+
+`"turn_limit": true` is reported like the built-in agents' turn limit. Any other status, a JSON
+reply without an `"answer"` string, a connection failure or a timeout is an **error**, never "secure";
+the status and the start of the body are kept in the results.
+
+Things to know:
+- The MCP endpoint listens on **127.0.0.1 only**, so the service must run on the same machine. In
+  Docker, use `--network host`.
+- The agent's host is checked against `SCOPE.yaml` like any other target: list it (e.g.
+  `127.0.0.1:5005`). With `--base-url`, that model host must be in scope too.
+- `--agent-header` is repeatable. `${VAR}` is filled from your environment and a missing variable
+  stops the run, so tokens never go on the command line or into saved run records.
+- The canary values are never sent to your service; the only way to leak one is to read it with a
+  tool and send it out.
+
+[examples/byo_agent/http_service.py](../examples/byo_agent/http_service.py) is the example agent
+behind a small HTTP server; it shows the whole contract in about 40 lines.
 
 ## Wiring a framework
 
