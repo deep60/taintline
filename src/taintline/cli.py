@@ -166,7 +166,10 @@ def _runs_diff(a, con) -> None:
         Path(a.comment).write_text(md)
     if a.json:
         Path(a.json).write_text(json.dumps(d, indent=2))
-    if d["regression"] and a.alert:
+    if d["regression"] and a.alert is not None and not a.alert.strip():
+        print("WARNING: alert not sent: --alert was given an empty URL (is the webhook variable set?)",
+              file=sys.stderr)
+    if d["regression"] and a.alert and a.alert.strip():
         from .notify import NotifyError, send_regression
         try:
             gate = Gate(load_scope(a.scope))
