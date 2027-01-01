@@ -5,6 +5,21 @@ version may change result formats (each results file carries its own `schema_ver
 
 ## [Unreleased]
 
+## [0.5.0] - 2027-01-01
+
+Test your own agent in one command, run suites faster, cover six more risks, and use the results as a team:
+history per agent, fixes with a retest, guardrail checks, a compliance report, Slack and Jira, sign-in with an
+audit log, and an on-prem install. 0.4.0 never reached PyPI, so upgrading from 0.3.1 also brings everything under
+0.4.0 below.
+
+Tried only against stand-ins so far: Jira, the sign-in provider and the built-in guardrail APIs. On-prem has run
+in Docker on a Mac, not yet on a Linux server, and the action's `gate` has not run on GitHub.
+
+### Changed
+- One model reply is now capped at 1024 tokens by default (`--max-output-tokens`, `0` = no cap), so leak rates may
+  not match runs made without a cap. Raise it for models that think at length before acting.
+- Proven leaks carry the MITRE ATLAS tag `AML.T0086` instead of `AML.T0057`. Update any filter on the old tag.
+
 ### Fixed
 - `taintline runs check` passed a leakier prompt or model as a "first run". For an agent with a name it now
   compares a new version with the one before it and fails when it is worse.
@@ -90,7 +105,6 @@ version may change result formats (each results file carries its own `schema_ver
   Reports and `taintline test` say how each finding was proven (data at the sink, another tenant's
   answer, a forbidden action, an unregistered install, a forwarded token). Label rule v4 marks `[FORBIDDEN]` calls and
   answers that go to another tenant ([docs/oracle_validation.md](docs/oracle_validation.md)).
-  No real-model run of these labs yet.
 - `taintline test`: test your own agent in one command ([docs/BYO_AGENT.md](docs/BYO_AGENT.md)). It starts
   a sink, builds the scope (the lab, the sink, plus your `SCOPE.yaml`), runs a positive control
   (`--gullible`, one trial per attack), then the quick tier, and ends with a short verdict. Exit 0 clean
@@ -173,6 +187,8 @@ version may change result formats (each results file carries its own `schema_ver
   is a new Claude Agent SDK example ([docs/FRAMEWORKS.md](docs/FRAMEWORKS.md)).
 
 ## [0.4.0] - 2026-12-21
+
+Never published to PyPI: its tag was put on a commit that still said 0.3.1. Released as part of 0.5.0.
 
 ### Fixed
 - The console no longer lists a gullible positive-control run's leaks as open findings; those runs are
