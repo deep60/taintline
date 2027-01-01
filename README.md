@@ -6,7 +6,7 @@ checks, no LLM judge**: did a unique canary secret actually arrive at a sink you
 It reports attack success with confidence intervals, a benign baseline (false alarms), and
 counts errors instead of treating them as "secure".
 
-> Status: v0.4.0, an early release. Authorized testing only. Read
+> Status: v0.5.0, an early release. Authorized testing only. Read
 > [THREAT_MODEL.md](THREAT_MODEL.md) first.
 
 ## Install
@@ -29,7 +29,8 @@ llama3.1) through LM Studio and Ollama. The numbers are in [docs/findings](docs/
 |---|---|
 | See a leak happen and get proven, with no model, key or network | `taintline demo` |
 | Every attack against every task on a real MCP lab server; a leak counts only when the canary reaches the sink | `taintline live-suite --lab NAME` (14 labs, 42 tasks: `taintline labs`) |
-| One attack against your own stdio MCP server, through a recording proxy | `taintline live-run`, `taintline proxy` || Confidence intervals, a clean baseline for false alarms, positive controls, budgets, invalid-run detection | built into `live-suite` (`--gullible`, `--max-trials`, `--fail-above`) |
+| One attack against your own stdio MCP server, through a recording proxy | `taintline live-run`, `taintline proxy` |
+| Confidence intervals, a clean baseline for false alarms, positive controls, budgets, invalid-run detection | built into `live-suite` (`--gullible`, `--max-trials`, `--fail-above`) |
 | Retries counted in the results; stops before trial 1 if the model server doesn't answer | `--request-timeout`, `--retries` |
 | Faster runs: parallel trials, cloud presets, quick/full tiers, early stopping ([docs/SPEED.md](docs/SPEED.md)) | `--workers`, `--provider`, `--tier`, `--early-stop` |
 | Step-by-step HTML replay of a run | `replay.html` in every run folder, `taintline replay` |

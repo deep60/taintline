@@ -55,7 +55,12 @@ running the demo.
    uv run ruff check src tests scripts && uv run python -m pytest -q
    uv build && uv run --isolated --with dist/*.whl taintline demo --out /tmp/tw-demo
    ```
-3. Commit, then tag and push: `git tag vX.Y.Z && git push origin vX.Y.Z`.
+3. Commit, open a pull request and merge it. Then tag the merged commit on `main`, never an earlier one. v0.4.0 was
+   tagged before its version change was merged, so the workflow refused it and it was never published. Check first:
+   ```bash
+   git fetch origin && git show origin/main:src/taintline/__init__.py    # must say X.Y.Z
+   git tag vX.Y.Z origin/main && git push origin vX.Y.Z
+   ```
 4. `release.yml` tests, checks the tag against the version, builds, smoke-tests the wheel, waits
    for your approval on the `pypi` environment, publishes, creates the GitHub release with the
    changelog section, and pushes the Docker image.
@@ -64,5 +69,5 @@ running the demo.
 
 ## Status
 
-`release.yml`, the action and the self-test workflow haven't run on GitHub yet. The wheel build,
-the clean-install demo, the tag check and the changelog extraction have been run locally.
+`release.yml` published 0.1.0 to 0.3.1 from GitHub, and the action's self-test runs there on pull requests. The
+action's `gate` command hasn't run on GitHub yet.
