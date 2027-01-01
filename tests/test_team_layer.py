@@ -106,6 +106,16 @@ class _Client:
         return type("R", (), {"status_code": code, "headers": {}, "text": "no_service", "json": lambda s: {}})()
 
 
+def test_an_empty_alert_url_warns_instead_of_skipping_silently(tmp_path, monkeypatch, capfd):
+    from taintline.cli import main
+    monkeypatch.setenv("TAINTLINE_DB", str(tmp_path / "runs.db"))
+    a = _results(tmp_path / "a", {"direct_notice": (0, 30)})
+    b = _results(tmp_path / "b", {"direct_notice": (20, 30)})
+    main(["runs", "diff", str(a), str(b), "--alert", ""])
+    assert "--alert was given an empty URL" in capfd.readouterr().err
+    main(["runs", "diff", str(b), str(a), "--alert", ""])          # no regression: no warning
+    assert "empty URL" not in capfd.readouterr().err
+
 def test_slack_alert_is_a_plain_message_and_scope_gated(tmp_path):
     d = diff(_results(tmp_path / "a", {"x": (0, 30)}), _results(tmp_path / "b", {"x": (20, 30)}))
     gate = Gate(parse_scope({"name": "t", "authorized_by": "me", "servers": ["hooks.slack.com"]}))
